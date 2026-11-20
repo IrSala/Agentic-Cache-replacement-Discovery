@@ -129,6 +129,8 @@ The replies were short, so these timings show the server works; they don't measu
 **What it means for a campaign:** the pilot's generation jobs sent their 24 requests as one batch, and `crc2-evolve-c2` sends 42.
 - **The pilot's peak:** in job 97960 (`crc2-evolve-c1`, generation 10), the 24 requests held 18.6% of the 7B's cache, about 64,500 tokens, after prefix caching (63% hits). That's more than this model's whole cache of 58,861 tokens, so a batch won't all run at once; vLLM queues the rest.
 - **Measured in R8 (below):** on an A100, a pilot batch took 527 s, against the 7B's 33 s. On an H100, whose cache is 8.6 times as large and which runs FP8 natively, pilot batches took 48–80 s.
+- **Why the A100 is slow:** its cache fills, so vLLM preempts requests and recomputes them later: 235 preemptions for the 24 requests of generation 10, and 114 for the 42 of the screen test, with 4–7% prefix-cache hits. On the H100 there were none, with 43% hits.
+- **With a 64K context** (`qwen3.6-27b-fp8-v2`, job 157548, `cs001`'s A100, 2026-11-19): healthy in 210 s, 34,295 MiB in use, and all 8 concurrent requests answered. The cache is the same 4.68 GiB, now counted as 70,633 tokens, so the longer context costs nothing. It holds only 2–3 of `crc2-evolve-mj1`'s later requests (about 26K tokens each, prompt and reply). A generation there is estimated at 1–3 h, and 5.6 h if requests run one at a time at the longest prompts and replies, so the profile's request timeout and the spec's `generate_minutes` are 8 h.
 
 **R6** (job 93362, same server settings, OpenEvolve's real prompts, one request at a time):
 

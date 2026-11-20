@@ -196,7 +196,7 @@ All are optional keys in the spec's `campaign:` section.
 | `min_free_gb` | 200 | `halted: storage`, when the campaign's filesystem has less free |
 | `max_stage_retries` | 2 | `halted: stage_failed` or `stalled` (section 5) |
 | `heartbeat_minutes` | 60 | at least 60, or 10 with `test: true` |
-| `generate_minutes` | 30 | the generation job's Slurm time limit: model start-up (up to 15 min) plus one batch. Raise it for a larger model or longer prompts; `crc2-evolve-mj1` uses 120 for the 27B with Mockingjay-length prompts (added 2026-11-19) |
+| `generate_minutes` | 30 | the generation job's Slurm time limit: model start-up (up to 15 min) plus one batch. Raise it for a larger model or longer prompts; `crc2-evolve-mj1` uses 480 for the 27B with Mockingjay-length prompts, which on a 40 GB A100 is estimated at 1-3 h a generation, 5.6 h at worst (job 157548), with the model's request timeout at the same 8 h (added 2026-11-19) |
 | `test` | false | allows test-only settings |
 
 Aggregation checks the limits after each generation, so one can be overshot by up to one generation. The wall time is checked again when a generation job starts: a job that waited in the queue past `max_wall_hours` ends the campaign as `finished (wall_time)` without starting the model (`docs/status.md` issue 15). So the wall time can be overshot by a queue wait, but not by another generation. CPU- and GPU-hours come from `sacct` over every job in `events.jsonl`, array tasks included; heartbeats aren't counted. A budget halt can't be resumed, because the limits are part of the spec: to go further, start a new campaign from its last checkpoint.
@@ -232,7 +232,7 @@ The fixes after the pilot (`docs/status.md` issues 14–16) added these:
 The efficiency work (section 8) added these:
 - `run_order` puts traces longest first by baseline run time, and keeps the manifest's order without baselines
 - a candidate evaluated on 2 CPUs and on 4 gets identical cycles and fitness
-- `campaign-report` covers every generation, evaluation and trace of a campaign; `campaign-estimate` runs on a spec and warns when `max_cpu_hours` would end it first
+- `campaign-report` covers every generation, evaluation and trace of a campaign; `campaign-estimate` runs on a spec and warns when `max_cpu_hours` would end it first, or when `max_wall_hours` would in the slowest case
 
 `controller.runspec --selftest` checks the new keys, including that a heartbeat under the floor is refused.
 
@@ -290,7 +290,7 @@ A checkpoint can hold fewer programs than were added. When a program takes over 
 - **Cached evaluations** (a candidate scored before) cost nothing and are counted apart.
 - **`SACCT=1`, on g17,** adds Slurm's own `TotalCPU` and peak memory for the evaluation tasks. Cores may be shared, since every partition has `OverSubscribe=FORCE:4`, and Slurm's CPU time would show it.
 
-**Estimating a spec before it runs.** `make campaign-estimate SPEC=<name>` replays a candidate's traces on `cpus_per_candidate` CPUs, in the order the evaluator runs them, using the LRU baseline's run times. It scales the result to a generation and to `max_wall_hours`, and warns when `max_cpu_hours` would halt the campaign first.
+**Estimating a spec before it runs.** `make campaign-estimate SPEC=<name>` replays a candidate's traces on `cpus_per_candidate` CPUs, in the order the evaluator runs them, using the LRU baseline's run times. It scales the result to a generation and to `max_wall_hours`, and warns when `max_cpu_hours` would halt the campaign first. It also gives the slowest case, every generation job running to `generate_minutes`, and warns when `max_wall_hours` would then end a campaign before its `generations`.
 - **On the pilot's spec, it errs high where it should.** It estimates 56 min per generation, against the pilot's median of about 2 min for the generation job plus 54 min of evaluation. It estimates 239 CPU-hours per generation, against 144–213 measured, since duplicates and the cache made real generations cheaper.
 - **Use it to set `max_cpu_hours`.** The pilot's cap of 5,000 came from an estimate of 3,000; 48 hours without the GPU wait would have needed about twice that.
 

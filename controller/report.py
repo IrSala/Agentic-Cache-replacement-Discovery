@@ -19,7 +19,9 @@ estimate  Replays a candidate's traces longest first on cpus_per_candidate CPUs,
           ran about 20% slower than the pilot's candidates did, which roughly offsets the wait
           for a generation's slowest task, so a generation's estimate is close and its CPU-hours
           err high (checked against crc2-evolve-c1). Scales to a generation and to
-          max_wall_hours, and warns when max_cpu_hours would end the campaign first.
+          max_wall_hours, and warns when max_cpu_hours would end the campaign first. It also gives
+          the slowest case, every generation job running to campaign.generate_minutes, and warns
+          when max_wall_hours would then end a campaign that should stop at `generations`.
 """
 
 import argparse
@@ -294,6 +296,17 @@ def estimate(spec_ref):
     if params.get("max_wall_hours"):
         gens = min(gens, int(params["max_wall_hours"] * 3600 // generation_s))
     out.update(generations=gens, hours=round(gens * generation_s / 3600, 1), cpu_hours=round(gens * expected))
+    # The slowest case: every generation job runs to its time limit (a slow GPU, long prompts), still
+    # without GPU waits. max_wall_hours is a safety stop, so it shouldn't end a campaign that stops at
+    # `generations` even then.
+    slowest_s = 60 * params["generate_minutes"] + waves * candidate_s
+    out.update(generate_minutes=params["generate_minutes"], generations_set=params["generations"],
+               hours_slowest=round(params["generations"] * slowest_s / 3600, 1))
+    if params.get("max_wall_hours") and gens == params["generations"] \
+            and params["max_wall_hours"] < out["hours_slowest"]:
+        out["warnings"].append(f"max_wall_hours {params['max_wall_hours']} would end the campaign before its "
+                               f"{params['generations']} generations if every generation job ran to its "
+                               f"{params['generate_minutes']}-minute limit ({out['hours_slowest']} h)")
     if params.get("max_cpu_hours") and params["max_cpu_hours"] < out["cpu_hours"]:
         reached = int(params["max_cpu_hours"] // expected)
         out["warnings"].append(f"max_cpu_hours {params['max_cpu_hours']} would halt the campaign (budget) after about "
@@ -311,6 +324,8 @@ def print_estimate(e):
           f"{e['generation_minutes']} min without GPU waits; {e['cpu_hours_per_generation']} CPU-hours "
           f"({e['cpu_hours_per_generation_max']} if every candidate runs every trace)")
     print(f"  the campaign: {e['generations']} generation(s) in about {e['hours']} h, about {e['cpu_hours']:,} CPU-hours")
+    print(f"  at most {e['hours_slowest']} h for all {e['generations_set']} generations if each generation job ran "
+          f"to its {e['generate_minutes']}-minute limit (without GPU waits)")
     for w in e["warnings"]:
         print(f"  warning: {w}")
 

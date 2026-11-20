@@ -1070,6 +1070,14 @@ def selftest(keep=False):
         check("(efficiency) campaign-estimate, and its budget warning", est["generations"] == 3
               and est["candidate_minutes"] > 0 and not est["warnings"]
               and any("max_cpu_hours" in w for w in warned["warnings"]), (warned["warnings"] or ["no warning"])[0][:60])
+        # A slow LLM: 3 generations fit max_wall_hours 2 at the usual pace, but not if each generation job
+        # ran to its 60-minute limit; with max_wall_hours 4 they do.
+        slow = report.estimate(variant("slow-llm", generate_minutes=60, max_wall_hours=2))
+        roomy = report.estimate(variant("slow-llm-roomy", generate_minutes=60, max_wall_hours=4))
+        check("(efficiency) campaign-estimate: the slowest case against max_wall_hours",
+              slow["generations"] == 3 and 3 <= slow["hours_slowest"] < 4 and not roomy["warnings"]
+              and any("60-minute limit" in w for w in slow["warnings"]),
+              f"{slow['hours_slowest']} h; " + (slow["warnings"] or ["no warning"])[0][:60])
 
         # (diversity) behaviors from per-trace results (controller/diversity.py): identical cycle vectors are
         # one behavior; 0.05% apart is another unless the threshold is 0.1%; and this campaign's candidates

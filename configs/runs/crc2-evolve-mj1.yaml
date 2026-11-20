@@ -12,6 +12,8 @@
 #     make oe-check SPEC=crc2-evolve-mj1
 #     make campaign-estimate SPEC=crc2-evolve-mj1
 #     make campaign-start SPEC=crc2-evolve-mj1 NAME=crc2-evolve-mj1      (on g17, with AFAR_MAIL_USER set)
+# - Generation jobs take whichever A100 or H100 frees first (issue 14). The model's request timeout and
+#   generate_minutes are both 8 h, sized for the slowest A100 case so that neither fires (job 157548).
 spec_version: 1
 description: Baseline campaign, Mockingjay seed under CRC-2 rules, 25 generations x 42 candidates
 seed: seeds/mockingjay.h
@@ -31,6 +33,8 @@ campaign:
   max_concurrent_tasks: 42          # 42 x 8 = 336 CPUs, the pilot's footprint
   max_task_retries: 2
   max_stage_retries: 2
-  max_wall_hours: 168               # a safety stop only
-  generate_minutes: 120             # the 27B on an A100 with Mockingjay-length prompts can take about an hour
-  max_cpu_hours: 7500               # a safety stop only: about 1.25 x the estimate (5,976 for 25 generations, which errs high)
+  max_wall_hours: 336               # a safety stop only: above 25 generations at the 8-h generation limit (about 222 h)
+  generate_minutes: 480             # generation jobs take an A100 or an H100. On a 40 GB A100 only 2-3 Mockingjay-length
+                                    # requests fit at once (job 157548): 1-3 h a generation, about 5.6 h at worst. Minutes on an H100
+  max_cpu_hours: 7500               # a safety stop only: the estimate (5,976 for 25 generations, which errs high) plus
+                                    # generation jobs (4 CPUs each, at most 800 CPU-hours at the 8-h limit), with room
