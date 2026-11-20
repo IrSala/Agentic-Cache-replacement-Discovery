@@ -66,6 +66,14 @@ To resubmit the current stage after a halt or a cancelled job, on g17:
 make campaign-resume C=<id>
 ```
 
+To keep every later evaluation job off some nodes, add `EXCLUDE_EVALUATE=` with a Slurm node list, for example after a system update changed some nodes' compiler (`docs/status.md` issue 20):
+
+```bash
+make campaign-resume C=<id> EXCLUDE_EVALUATE="c18,homacs[1-4]"
+```
+
+The list is kept in `status.json` (`evaluate_exclude`), shown by `campaign-status`, and recorded in the `resumed` event. A later resume without it keeps the list; `python -m controller.campaign resume <id> --exclude-evaluate ""` clears it. Generation jobs aren't affected; `campaign-start EXCLUDE=` covers those.
+
 **Testing on coe-hpc1.** `make campaign-selftest` runs the whole pipeline with the fake LLM, a local executor and injected faults, including the watchdog and every stop condition (section 7).
 
 ## 2. The stages
@@ -123,7 +131,7 @@ Every stage is idempotent, so running it twice is safe. That matters because Slu
 | A stage job and its handler both vanish, or a handler fails | The heartbeat restarts the stage within about an hour, or halts with `halted: stalled` |
 | A limit is reached | The campaign finishes or halts with the limit's reason (section 6) |
 | `make campaign-stop` | The next stage boundary halts with `halted: stopped`; `resume` clears the `STOP` file and continues. With `NOW=1`, it cancels the stage's jobs and halts at once |
-| Any other halt | `make campaign-resume` resubmits the current stage once the cause is fixed. It refuses while that stage's job is still queued or running; an evaluation array that is still running is kept |
+| Any other halt | `make campaign-resume` resubmits the current stage once the cause is fixed. It refuses while that stage's job is still queued or running; an evaluation array that is still running is kept. After an infrastructure halt, the missing evaluations get a fresh set of attempts, and `EXCLUDE_EVALUATE=` can keep them, and all later ones, off nodes that can't run them |
 
 **Fault injection, for tests only.** A `faults.json` in the campaign directory, for example:
 

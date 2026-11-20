@@ -168,8 +168,8 @@ campaign-status: venvs ## A campaign's state, generations and best fitness (C=<i
 campaign-stop: venvs ## Halt a campaign after its current stage (C=<id>; NOW=1 cancels its jobs and halts now, on g17)
 	$(RUN_ENV) $(VENV_DIR)/controller/bin/python -m controller.campaign stop $(C) $(if $(NOW),--now)
 
-campaign-resume: venvs ## Resubmit a campaign's current stage, after a halt or a cancelled job (C=<id>; on g17)
-	$(RUN_ENV) $(VENV_DIR)/controller/bin/python -m controller.campaign resume $(C)
+campaign-resume: venvs ## Resubmit a campaign's current stage, after a halt or a cancelled job (C=<id>, EXCLUDE_EVALUATE=; on g17)
+	$(RUN_ENV) $(VENV_DIR)/controller/bin/python -m controller.campaign resume $(C) $(if $(EXCLUDE_EVALUATE),--exclude-evaluate "$(EXCLUDE_EVALUATE)")
 
 campaign-report: venvs ## What a campaign's jobs did with their CPUs and GPU: per generation and per trace (C=<id>; SACCT=1 on g17)
 	$(RUN_ENV) $(VENV_DIR)/controller/bin/python -m controller.report campaign $(C) $(if $(SACCT),--sacct)

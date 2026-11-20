@@ -6,7 +6,11 @@ and starts the next generation (docs/campaigns.md).
     python -m controller.campaign status CAMPAIGN
     python -m controller.campaign stop CAMPAIGN [--now]  halt after the current stage (writes STOP);
                                                          --now also cancels its jobs
-    python -m controller.campaign resume CAMPAIGN     resubmit the current stage; stages are idempotent
+    python -m controller.campaign resume CAMPAIGN [--exclude-evaluate NODES]
+                                                      resubmit the current stage; stages are idempotent.
+                                                      --exclude-evaluate keeps every later evaluation
+                                                      job off NODES, e.g. after a node's compiler
+                                                      changed; "" clears it
     python -m controller.campaign generate|evaluate-task|aggregate --campaign C --generation G ...
                                                       (what the stage jobs run)
     python -m controller.campaign handle|heartbeat --campaign C ...
@@ -27,7 +31,7 @@ is a directory, or an id under $AFAR_RESULTS/campaigns/. Everything a campaign
 knows is in its directory, written atomically, so any stage can be rerun:
     campaign.json       the run record: parts, input sha256s, commits, executor
     status.json         state (running | finished | halted), generation, stage, jobs, attempt,
-                        stage_job, handler_job, stage_attempt
+                        stage_job, handler_job, stage_attempt, evaluate_exclude (set by resume)
     events.jsonl        one line per transition, submission, retry, failure, halt and mail
     heartbeat.json      the heartbeat's last run and its successor's job
     budget.json         CPU- and GPU-hours used so far, from sacct
@@ -104,6 +108,19 @@ def campaigns_root():
 def read_json(path, default=None):
     path = Path(path)
     return json.loads(path.read_text()) if path.exists() else default
+
+
+def split_nodes(text):
+    """A comma-separated node list, keeping Slurm ranges whole: "c18,homacs[1-2,4]" -> ["c18", "homacs[1-2,4]"]."""
+    nodes, depth, part = [], 0, ""
+    for ch in text:
+        depth += {"[": 1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            nodes.append(part)
+            part = ""
+        else:
+            part += ch
+    return [n.strip() for n in nodes + [part] if n.strip()]
 
 
 def hms(seconds):
@@ -187,6 +204,8 @@ class Campaign:
             exclude |= set(self.meta.get("exclude", [])) | set(NO_VLLM_NODES)
             if g in self.faults().get("generate_hold", []):
                 kwargs["hold"] = True
+        elif stage == "evaluate":
+            exclude |= set((self.status or {}).get("evaluate_exclude") or [])
         job = self.executor().submit(stage, str(self.path), g, resources=resources, exclude=sorted(exclude), **kwargs)
         self.event("submitted", stage=stage, generation=g, job_id=job, exclude=sorted(exclude),
                    indices=kwargs.get("indices"), after=kwargs.get("after"))
@@ -843,6 +862,8 @@ def show_status(c):
     print(f"  now: generation {st['generation']} of {c.params['generations']}, {st['stage']}, attempt "
           f"{st.get('attempt', 1)}" + (f" (stage job attempt {st['stage_attempt']})" if st.get("stage_attempt", 1) > 1 else "")
           + f", jobs {st.get('jobs')}; updated {st['updated_at']}")
+    if st.get("evaluate_exclude"):
+        print(f"  evaluation jobs exclude: {','.join(st['evaluate_exclude'])} (set by resume)")
     for gd in sorted(c.path.glob("generations/*"), key=lambda p: int(p.name)):
         s = read_json(gd / "summary.json")
         if s:
@@ -895,7 +916,9 @@ def stop(c, cancel=False):
     return 0
 
 
-def resume(c):
+def resume(c, exclude_evaluate=None):
+    """exclude_evaluate: nodes every later evaluation job avoids, kept in status.json until a resume
+    changes it ([] clears it); None keeps the current list."""
     st = c.status
     if st["state"] == "finished":
         print(f"campaign {c.id} already finished")
@@ -910,11 +933,16 @@ def resume(c):
         (c.path / "STOP").unlink()
         c.event("stop_cleared")
     g, stage = st["generation"], st["stage"]
-    c.event("resumed", generation=g, stage=stage, previous=st["state"], mail=mail_enabled())
+    if exclude_evaluate is not None:
+        c.set_status(evaluate_exclude=sorted(set(exclude_evaluate)))
+    c.event("resumed", generation=g, stage=stage, previous=st["state"], mail=mail_enabled(),
+            evaluate_exclude=c.status.get("evaluate_exclude") or [])
     restart_stage(c, operator=True)
     c.set_status(reason=None, message=None)
     ensure_heartbeat(c)
-    print(f"campaign {c.id}: resumed at generation {g}, {stage}")
+    print(f"campaign {c.id}: resumed at generation {g}, {stage}"
+          + (f"; evaluation jobs exclude {','.join(c.status['evaluate_exclude'])}"
+             if c.status.get("evaluate_exclude") else ""))
     warn_without_mail()
     return 0
 
@@ -1242,6 +1270,21 @@ def selftest(keep=False):
         check("(c) a persistent infra failure halts", st["state"] == "halted" and st["reason"] == "infra"
               and "task 0" in st["message"] and "injected" in st["message"], st.get("message", "")[:90])
         check("(c) and mails", mailed(c2, "infra"))
+        # A resume can keep every later evaluation job off nodes (crc2-evolve-mj1, whose c-nodes' compiler changed).
+        (c2.path / "faults.json").write_text(json.dumps({}))
+        before = len(c2.executor().submitted)
+        resume(c2, exclude_evaluate=split_nodes("c18,homacs[1-2,4]"))
+        drain_local(c2)
+        after = c2.executor().submitted[before:]
+        evals = [s["exclude"] for s in after if s["stage"] == "evaluate"]
+        gens = [s["exclude"] for s in after if s["stage"] == "generate"]
+        resumed = [e for e in read_events(c2) if e["event"] == "resumed"]
+        check("(c) resume --exclude-evaluate: every later evaluation avoids the nodes",
+              c2.status["state"] == "finished" and len(evals) >= 2
+              and all({"c18", "homacs[1-2,4]"} <= set(x) for x in evals)
+              and gens and not any("c18" in x for x in gens)
+              and resumed[-1]["evaluate_exclude"] == ["c18", "homacs[1-2,4]"],
+              f"{c2.status['state']}; evaluation excludes {evals}, generation excludes {gens}")
 
         # (e) a STOP file halts after the current stage; resume clears it.
         c3 = start(spec_path, name="selftest-e", executor="local")
@@ -1488,6 +1531,9 @@ def main():
         p.add_argument("campaign")
         if name == "stop":
             p.add_argument("--now", action="store_true", help="also cancel the current stage's jobs, and halt now")
+        if name == "resume":
+            p.add_argument("--exclude-evaluate", help="nodes to keep every later evaluation job off, e.g. "
+                                                      "c18,homacs[1-4]; \"\" clears the list; omitted keeps it")
     for name in ("generate", "evaluate-task", "aggregate", "handle", "heartbeat"):
         p = sub.add_parser(name)
         p.add_argument("--campaign", default=os.environ.get("AFAR_CAMPAIGN"))
@@ -1508,14 +1554,18 @@ def main():
         if args.selftest:
             return selftest(args.keep)
         if args.command == "start":
-            c = start(args.spec, args.name, args.executor, [n for n in args.exclude.split(",") if n])
+            c = start(args.spec, args.name, args.executor, split_nodes(args.exclude))
             return 1 if drain_local(c) and c.status["state"] != "finished" else 0
         if args.command is None:
             parser.error("a command, or --selftest")
         if args.command in ("status", "stop", "resume"):
             c = Campaign(args.campaign)
-            code = stop(c, args.now) if args.command == "stop" else \
-                {"status": show_status, "resume": resume}[args.command](c)
+            if args.command == "stop":
+                code = stop(c, args.now)
+            elif args.command == "resume":
+                code = resume(c, None if args.exclude_evaluate is None else split_nodes(args.exclude_evaluate))
+            else:
+                code = show_status(c)
             drain_local(c)
             return code
         c = Campaign(args.campaign)

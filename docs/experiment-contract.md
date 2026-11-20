@@ -87,7 +87,7 @@ combined_score = geometric_mean(speedup_t)   if every trace completed   (1.0 = L
 ```
 
 - `combined_score` is the only fitness key OpenEvolve sees. Fitness functions are named and versioned in `evaluator/fitness.py`, and the manifest picks one.
-- A candidate's score is compared only with a baseline from the same ChampSim commit and compiler; otherwise it's `infra_error`.
+- A candidate's score is compared only with a baseline from the same ChampSim commit and compiler; otherwise it's `infra_error`. The compiler is identified by the strings in the binary's ELF `.comment` section, so a system update that rebuilds the C runtime's startup files counts as a new compiler (issue 20 in `docs/status.md`).
 - A missing baseline, a missing record or any `infra_error` raises an error instead of producing a score.
 - ChampSim is deterministic for a fixed binary, config and trace, so each pair runs once.
 
