@@ -31,14 +31,15 @@ Run specs (`configs/runs/*.yaml`, `docs/run-specs.md`) make a campaign's parts s
 
 | Lever | Stage | Status | Switch | Class |
 |---|---|---|---|---|
-| [Model](generation/model.md) | generation | replayed 2026-11-15: Qwen3.6-27B against the 7B on 324 recorded prompts. After generation 1, the same compile rate and 16% more distinct programs; in generation 1, mostly copies of the seed | `model:` | changes results |
-| [Starting programs](selection/starting-programs.md) | selection | idea 2026-11-19: one seed per campaign (the baseline starts from Mockingjay); several seeds, one per island, designed only | `seed:` | changes results |
+| [Model](generation/model.md) | generation | replayed 2026-11-15: Qwen3.6-27B against the 7B on 324 recorded prompts. After generation 1, the same compile rate and 16% more distinct programs; in generation 1, mostly copies of the seed. The baseline campaign `crc2-evolve-mj1` runs the 27B (`qwen3.6-27b-fp8-v2`, 2026-11-19 to 2026-11-21) | `model:` | changes results |
+| [Starting programs](selection/starting-programs.md) | selection | one seed per campaign. The baseline starts from Mockingjay (2026-11-19) and found +0.16% at the search length, none of it validated. Several seeds, one per island, designed only | `seed:` | changes results |
 | [Longest-first trace order](evaluation/trace-order.md) | evaluation | default since 2026-10-29 | none | result-identical by construction |
-| [Duplicate screen](evaluation/duplicate-screen.md) | evaluation | first HPC3 run 2026-11-13: audits caught 2 false matches (an indexing bug, fixed). Now screens on bzip2 + soplex, tested locally | `evaluator.duplicate_screen`, off by default | result-identical if its trace separates behaviors |
+| [Duplicate screen](evaluation/duplicate-screen.md) | evaluation | first HPC3 run 2026-11-13: audits caught 2 false matches (an indexing bug, fixed). On bzip2 + soplex in the baseline campaign: 290 of 624 evaluations screened, 1 false match in 30 audits | `evaluator.duplicate_screen`, off by default | result-identical if its trace separates behaviors |
 
 **Not yet moved here:**
 - the OpenEvolve 0.4.0 findings in the team deck (generation and selection)
 - the planned scheduling levers in `docs/campaigns.md` §8: one task per trace, overlapping generations, a GPU kept on
+- ideas raised after the baseline, in `docs/future-work.md`: longer evaluation windows, 50M warmup + 20M simulation, miss classes and criticality, an LLC access-stream replay with richer metrics, LLM categories for diversity. Each gets a document here once it's built or replayed
 
 ## Writing a lever document
 

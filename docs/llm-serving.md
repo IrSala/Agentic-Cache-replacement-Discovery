@@ -239,3 +239,10 @@ All 324 requests returned, with no errors.
   - OpenEvolve cancels a request at its timeout and sends it again, up to 3 times, 5 s apart, throwing away the partial reply. If all 4 attempts time out, that prompt gives nothing.
   - So a campaign that runs the 27B on A100s needs a profile whose timeout never fires, for example 1,800 s, and a generation job longer than 30 minutes. That would be a new `-v2` profile, since a profile doesn't change once a run has used it.
 - **Availability:** `gpuqs` has 3 H100s (`g16`, `g18`, `g19`) and 12 working A100s. Generation jobs take either (issue 14).
+
+**What happened next (2026-11-19 to 2026-12-04):**
+- **The `-v2` profile.** `qwen3.6-27b-fp8-v2` gave the 27B a 64K context, 14,336-token replies and an 8-hour timeout, so a request never times out (Measurements, job 157548).
+- **The baseline campaign `crc2-evolve-mj1`** served it in 25 generation jobs of 42 Mockingjay-length prompts each:
+  - 30–53 min per job on an A100, 8–14 min on an H100
+  - 10.8 GPU-hours in all, 27% of the campaign's active wall time (`docs/campaigns.md` §8)
+- **The 295A demo (`demo-295a-1`)** answered 6 prompts on `g19`'s H100 in 77 s, in a 6.5-minute job.

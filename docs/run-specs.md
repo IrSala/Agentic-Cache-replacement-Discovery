@@ -39,6 +39,11 @@ overrides: {}                       # optional dotted OpenEvolve keys, applied l
 | `toy-v1` | R6: OpenEvolve's function-minimization example with its own evaluator |
 | `champsim-compile-v1` | R7: the ChampSim LLC policy, compile-only fitness |
 | `m4-dev-v1` | M4 part B: real fitness (`champsim_ipc`) on `crc2-dev-v1`, 3 candidates × 4 CPUs, about 6 min per candidate |
+| `m5-dev-v1`, `m6-dev-v1`, `m6-dev-v2` | campaign acceptance tests on `crc2-dev-v1` (M5, M6, and the fixes for issues 14–16; `docs/campaigns.md` §7) |
+| `crc2-evolve-c1` | the 48-hour pilot: LRU seed, the 7B, 24 candidates × 14 CPUs on `crc2-evolve-v1` |
+| `crc2-evolve-c2`, `crc2-evolve-c2-screen-test` | 42 candidates × 8 CPUs at the pilot's footprint; its 2-generation acceptance run with the duplicate screen on (c2 itself has not run) |
+| `crc2-evolve-mj1` | the baseline campaign: Mockingjay seed, `qwen3.6-27b-fp8-v2`, `champsim-crc2-v1`, the screen on bzip2 + soplex, 25 generations × 42 |
+| `demo-295a` | the baseline's settings for 1 generation × 6, for the 295A demo recording (`demo-295a-1`) |
 
 ## 2. The parts
 

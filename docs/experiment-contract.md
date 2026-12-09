@@ -1,6 +1,11 @@
 # Experiment contract (v0)
 
-**Status: agreed; partly implemented.** This records the BUILD_PLAN Phase 0 decisions so later phases build against one definition. §1's seed and static checks, plus a compile-only check, exist since R7 (`seeds/evolved_repl.h`, `evaluator/compile_check.py`, `docs/champsim-evaluator.md`). The real build and simulation arrive in Phase 3, and the controller in Phase 4.
+**Status: agreed; implemented (checked 2026-12-09).** This records the BUILD_PLAN Phase 0 decisions so later phases build against one definition. How they were implemented:
+- **§1, the candidate format, static checks and compile-only check:** since R7 (`seeds/evolved_repl.h`, `evaluator/compile_check.py`, `docs/champsim-evaluator.md`).
+- **The real build, simulation, records and fitness:** since M2 (`champsim_ipc`).
+- **The controller's handling of failures:** since M5–M6 (`docs/campaigns.md`).
+
+Later additions are marked where they appear: the duplicate screen (§3) and the compiler check (§4).
 
 Scope: evolve the **LLC replacement policy** of ChampSim at the pinned commit. Everything else stays fixed: `configs/champsim/baseline.json`, which is ChampSim's default single-core config with no prefetchers.
 
@@ -50,6 +55,13 @@ There is one hand-written JSON file per experiment, `configs/experiments/<experi
 Calibration then picks the shortest run length that ranks the built-in policies like the reference does. It writes two manifests:
 - `crc2-evolve-v1`, for evolution: 14 admitted traces at 20M + 50M (2026-10-25). This is the rule's flagged fallback, so it's a screening score.
 - `crc2-validate-v1`, at the reference length: the same 14 at 50M + 200M, where top candidates are confirmed
+
+Three more manifests use the same pinned traces:
+- `crc2-dev-v1`: 4 traces at 10M + 10M, for testing the pipeline
+- `crc2-long3-v1`: 3 traces at 50M + 200M, for the false-merge check
+- `crc2-final-v1`: all 19 traces at CRC-2's 200M + 1B, for final numbers beside published ones
+
+**What warmup means here.** ChampSim 410cee6 runs `warmup_instructions` without timing: zero cache and DRAM latencies, and no register dependencies. Caches, predictors and the replacement policy's state are trained, and statistics are reset when the simulated phase starts. Both phases read one continuous trace stream, so the scored region is the `simulation_instructions` that follow warmup. Measured costs, and what a different split would change, are in `docs/trace-calibration.md` §4 ("Warmup cost") and `docs/future-work.md`, idea 2.
 
 Records of a single-trace array task (`evaluate_candidate --trace`) carry the full manifest's sha256.
 

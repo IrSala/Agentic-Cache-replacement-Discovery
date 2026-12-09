@@ -139,6 +139,11 @@ Speedups are each policy's IPC over LRU's, at 50M + 200M.
 
 **The admitted 14 rank the built-ins as the literature does:** SHiP > DRRIP > SRRIP > LRU, with suite geomeans of +5.95%, +5.73% and +5.15%.
 
+**Found later (2026-11-16, `docs/status.md` issue 19):**
+- **SRRIP here never sees a fill.** ChampSim's built-in SRRIP at 410cee6 defines no `replacement_cache_fill`, so every new line keeps the distant RRPV its victim had. These SRRIP numbers measure SRRIP with distant insertion, not SRRIP as published.
+- **Two admissions depend on it.** `leslie3d_1116B` and `libquantum_1210B` pass the 1% spread rule only because of that SRRIP; without it, their spreads are 0.23% and 0.38%. Both are still traces a policy can move: the fixed Mockingjay gains +4.3% and +9.8% on them at L2. The admitted set stands.
+- **DRRIP and SHiP are the corrected versions.** The pinned commit already includes upstream PR #689 (DRRIP set dueling) and #698 (SHiP's tag check), checked 2026-12-08.
+
 ### Evolution length: L2, flagged
 
 | Length | SRRIP | DRRIP | SHiP | Same order as ref | Worst error | Best policy agrees | One candidate, 14 traces |
@@ -165,6 +170,48 @@ Neither short length met the 0.5 pp rule, so the rule's fallback applies: L2, fl
 - Candidates that look best at L2 must be re-scored on `crc2-validate-v1` before any claim.
 - Expect some candidates that are good at the reference length to be under-scored during evolution.
 
+**What the baseline campaign showed (2026-11-22).** Ranking the built-ins, which differ by several percent, is easier than ranking Mockingjay's variants, which differ by about 0.1%.
+- `crc2-evolve-mj1`'s five best behaviors scored +0.151–0.160% over Mockingjay at L2 and 0.037–0.049% below it at the reference length (job 164531, `docs/status.md`).
+- So at that level, L2's error is larger than the gains it is asked to rank. Longer or differently split lengths are in `docs/future-work.md`, ideas 1 and 2.
+
+### Warmup cost
+
+ChampSim 410cee6 warms up without timing:
+- Cache and DRAM latencies are zero, register dependencies are dropped, and a mispredict doesn't stall fetch (`src/cache.cc:385`, `src/dram_controller.cc:111`, `src/ooo_cpu.cc:156`, `174`).
+- Caches, predictors and replacement state are still trained.
+- Both phases read one continuous trace stream, and the boundary resets only statistics.
+
+So warmup costs far less per instruction than simulation on memory-bound traces.
+
+**Measured from the LRU runs' logs** (`raw/<trace>.log`, the cumulative "Simulation time" at the end of each phase):
+- Warmup cost is per instruction over the reference runs' 50M-instruction warmups.
+- Simulation cost is over the L2 runs' 50M simulated instructions.
+- The two come from different runs, and so from different nodes, which vary by up to 1.6× in speed.
+
+| Trace | Warmup, µs per instruction | Simulation, µs per instruction | Ratio |
+|---|---|---|---|
+| GemsFDTD_109B | 7.5 | 26.5 | 3.5 |
+| astar_163B | 6.5 | 8.3 | 1.3 |
+| bzip2_183B | 7.9 | 5.6 | 0.7 |
+| cactusADM_734B | 11.3 | 9.6 | 0.8 |
+| gcc_13B | 8.6 | 31.3 | 3.6 |
+| leslie3d_1116B | 8.8 | 28.3 | 3.2 |
+| libquantum_1210B | 4.5 | 40.1 | 8.8 |
+| mcf_46B | 9.4 | 70.1 | 7.4 |
+| milc_360B | 8.4 | 29.5 | 3.5 |
+| omnetpp_340B | 7.8 | 25.6 | 3.3 |
+| soplex_66B | 4.0 | 27.3 | 6.7 |
+| sphinx3_2520B | 3.3 | 11.5 | 3.4 |
+| xalancbmk_748B | 5.4 | 6.7 | 1.2 |
+| zeusmp_600B | 3.9 | 6.9 | 1.8 |
+
+**Per LRU candidate on the 14 traces:**
+- **Today, 20M + 50M:** 5.1 CPU-hours, of which warmup is 0.6.
+- **50M + 20M:** about 3.2 CPU-hours (−38%), with mcf's run falling from 62 to about 31 minutes.
+- **50M + 50M:** about 5.9 CPU-hours (+15%).
+
+These are estimates for planning, not a new length: a new length needs its own manifest, baselines and ranking check (`docs/future-work.md`, idea 2).
+
 ### Issue 11: closed
 
 - **Admitted traces:** the GCD of the cycle differences between policies is 1 on all 14 at the reference length, and at most 15 at L1 and L2. Cycle counts resolve to single cycles, and DRRIP differs from LRU on every trace except calculix, where all four policies tie.
@@ -185,6 +232,13 @@ Neither short length met the 0.5 pp rule, so the rule's fallback applies: L2, fl
 - every run takes at most 6 min, so a candidate takes about 6 min on 4 CPUs
 
 It's for testing the evolution pipeline, not for claims. `--check-baselines` covers its baselines too.
+
+**Later manifests, written by hand from the same pinned traces:**
+
+| Manifest | Traces and length | Use |
+|---|---|---|
+| `crc2-long3-v1` (2026-11-13) | bzip2, sphinx3 and xalancbmk at 50M + 200M | the false-merge check of behavioral diversity (job 113482, `docs/campaigns.md` §9) |
+| `crc2-final-v1` (2026-11-19) | all 19 traces at 200M + 1B, CRC-2's length | final numbers beside ArchAgent's. The reference policies ran on it (job 158331): Mockingjay +12.02% over LRU, against ArchAgent's +11.4%. Its LRU baselines are still the old compiler's (`docs/status.md` issue 20) |
 
 **Baselines:** the LRU baselines of both manifests ran as arrays (`TARGETS=baseline`) at commit `fa9b49c`:
 

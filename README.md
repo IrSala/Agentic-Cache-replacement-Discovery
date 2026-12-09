@@ -2,11 +2,13 @@
 
 A reproducible OpenEvolve + ChampSim environment for SJSU CoE HPC. It is the foundation for evolving ChampSim cache-replacement policies with OpenEvolve, staged across GPU (generation) and CPU (evaluation) Slurm jobs.
 
-**Status:** M0–M5 of [docs/roadmap.md](docs/roadmap.md) are complete, so evolution runs as staged campaigns across GPU and CPU nodes. M6 (hardening for long runs: a watchdog, mail on halt, stop conditions) is in progress. See [docs/status.md](docs/status.md) for what works and the evidence.
-- A fresh clone builds on coe-hpc1 with `make setup` and runs on COE-HPC3 with no modules.
-- One GPU job serves a pinned 7B model with vLLM next to OpenEvolve, which evolves a ChampSim LLC replacement policy.
-- The real evaluator builds each candidate into ChampSim, simulates the manifest's traces and scores IPC against LRU ([docs/experiment-contract.md](docs/experiment-contract.md)).
-- M3 calibrated the 19 CRC-2 traces ArchAgent used, in Slurm arrays. 14 traces separate the policies, giving `crc2-evolve-v1` (20M + 50M) and `crc2-validate-v1` (50M + 200M) ([docs/trace-calibration.md](docs/trace-calibration.md)).
+**Status (2026-12-09):** milestones M0–M6 of [docs/roadmap.md](docs/roadmap.md) are complete, and the baseline campaign has finished. M7, comparing research levers against that baseline, is next. See [docs/status.md](docs/status.md) for what works and the evidence, and [docs/future-work.md](docs/future-work.md) for ideas not yet planned.
+- **Setup:** a fresh clone builds on coe-hpc1 with `make setup` and runs on COE-HPC3 with no modules.
+- **Campaigns:** evolution runs as staged campaigns that last days, unattended ([docs/campaigns.md](docs/campaigns.md)). A short GPU job serves an LLM with vLLM and writes a generation of candidates, CPU arrays evaluate them, and a watchdog recovers failures. Every campaign is a run spec assembled from named parts: seed, model, prompt, search settings and evaluator ([docs/run-specs.md](docs/run-specs.md)).
+- **Scoring:** the evaluator builds each candidate into ChampSim, simulates the manifest's traces and scores IPC against LRU ([docs/experiment-contract.md](docs/experiment-contract.md)).
+- **Traces:** M3 calibrated the 19 CRC-2 traces ArchAgent used. 14 separate the policies, giving `crc2-evolve-v1` (20M + 50M, the search score) and `crc2-validate-v1` (50M + 200M); `crc2-final-v1` runs all 19 at CRC-2's 200M + 1B ([docs/trace-calibration.md](docs/trace-calibration.md)).
+- **The baseline, `crc2-evolve-mj1`:** it starts from a checked port of Mockingjay (`seeds/mockingjay.h`, `ports/mockingjay/`), with Qwen3.6-27B, under CRC-2's rules. It ran 25 generations for 2,673 CPU-hours. Its best was +0.16% over the seed at the search length, which didn't hold at 50M + 200M. Our Mockingjay scores +12.02% over LRU at CRC-2's length, beside ArchAgent's +11.4%.
+- **Measurement:** tools report a campaign's cost, its distinct behaviors, and each LLM reply as valid, novel or improving. Research levers are documented one per page in [docs/levers/](docs/levers/README.md).
 
 ## Two clusters, one workflow
 
@@ -48,6 +50,7 @@ These rules are why a build made on coe-hpc1 runs in HPC3 jobs:
 | ChampSim | `410cee6` (upstream) | git submodule `external/ChampSim` |
 | vcpkg (ChampSim's C++ deps) | `6d7bf7e` | ChampSim's own submodule |
 | Build compiler | Spack GCC 12.2.0 (coe-hpc1 module; libstdc++ linked statically) | `env/modules.sh` |
+| Candidate compiler | each HPC3 CPU node's system `g++` 11.5, checked against the baselines' (`docs/status.md` issue 20; Red Hat 11.5.0-17 on most c-nodes since 2026-11-20) | the evaluator's compiler check (contract §4) |
 | ChampSim config | upstream default (1 core, no prefetch, LLC LRU) | `configs/champsim/baseline.json` |
 
 `env/versions.txt` and `env/modules.lock.txt` record the environment the last time it was verified.
@@ -142,6 +145,26 @@ sbatch --exclude=cs002 --export=ALL,SPEC=champsim-compile-v1 slurm/openevolve.sb
 - **Summarize** a run with `make oe-summary RUN=runs/<run>`, or list its parts with `python -m controller.runspec --describe runs/<run>`.
 - **Test without a GPU:** `slurm/openevolve.sbatch`'s header shows how to run it on coe-hpc1 against a stand-in server (`AFAR_LLM_FAKE=1`, or the `fake-v1` model profile).
 
+### Campaigns (from g17)
+
+Real runs are staged campaigns: a run spec with a `campaign:` section ([docs/campaigns.md](docs/campaigns.md)). Check the spec and estimate its cost on coe-hpc1:
+
+```bash
+make oe-check SPEC=crc2-evolve-mj1 && make campaign-estimate SPEC=crc2-evolve-mj1
+```
+
+Then start it on g17, with your address set so a halt can mail you:
+
+```bash
+export AFAR_MAIL_USER=<you>@sjsu.edu
+```
+
+```bash
+make campaign-start SPEC=<spec> NAME=<campaign id>
+```
+
+Follow it from either cluster with `make campaign-status C=<id>`. Afterwards, `campaign-report`, `campaign-diversity` and `campaign-screen` measure its cost, its behaviors and the duplicate screen.
+
 ## Make targets (coe-hpc1)
 
 | target | does |
@@ -211,24 +234,30 @@ slurm/                          batch jobs (submit from the repo root on g17)
   mail_test.sbatch              tests mail delivery from HPC3 (make mail-test)
 configs/champsim/baseline.json  ChampSim configuration for baseline builds
 configs/runs/                   run specs: one OpenEvolve run configuration each, naming the parts below (docs/run-specs.md)
-configs/models/                 model profiles: qwen2.5-coder-7b-v1.env, qwen3.6-27b-fp8-v1.env, fake-v1.env
+configs/models/                 model profiles: qwen2.5-coder-7b-v1.env, qwen3.6-27b-fp8-v1.env, qwen3.6-27b-fp8-v2.env (the baseline's), fake-v1.env
 configs/prompts/                prompt profiles: a system message and OpenEvolve template overrides per directory
+                                (champsim-rewrite-v1; champsim-crc2-v1, CRC-2's rules for a Mockingjay seed; toy-v1)
 configs/search/                 search profiles: OpenEvolve database and evolution settings
 configs/llm/vllm.env            the pinned vLLM image, shared by all model profiles
 configs/openevolve/             OpenEvolve configs: toy.yaml, toy-manual.yaml, champsim-compile.yaml
-configs/experiments/           experiment manifests (contract §2): smoke-*, crc2-tiny-v1, crc2-cal-{L1,L2,ref}-v1, crc2-evolve-v1, crc2-validate-v1
+configs/experiments/            experiment manifests (contract §2): smoke-*, crc2-tiny-v1, crc2-dev-v1, crc2-cal-{L1,L2,ref}-v1,
+                                crc2-evolve-v1, crc2-validate-v1, crc2-long3-v1, crc2-final-v1
 configs/traces/                 pinned trace sets: crc2-archagent19.json (sha256, size, instructions) and the CRC-2 zip's member list
-seeds/evolved_repl.h            the seed candidate: a header-only port of ChampSim's LRU
+seeds/evolved_repl.h            the default seed: a header-only port of ChampSim's LRU, whose frame every seed keeps
+seeds/mockingjay.h              the baseline campaign's seed: the checked Mockingjay port in the same frame
+ports/mockingjay/               Mockingjay as uploaded and as fixed (three bugs); the checks are recorded in docs/status.md
 controller/                     the OpenEvolve side: runspec.py (resolve and check run specs), oe_config.py,
                                 campaign.py and executor.py (staged campaigns), oe_adapter.py (the only code using OpenEvolve's internals),
+                                report.py (cost and best so far), diversity.py (behaviors, the reply funnel, the screen replay),
                                 llm_replay.py (recorded prompts against another model)
 evaluator/                      candidate evaluation (a Python package; standard library only, except compile_check.py)
   compile_check.py              OpenEvolve evaluator for candidates (compile-only stub)
   manifest.py, results.py       experiment manifests and result records (contract §2, §3)
-  run_baseline.py, proc.py      LRU baseline runner; subprocesses killed as a whole group on timeout
+  run_baseline.py, proc.py      LRU baseline runner; subprocesses killed as a whole group on timeout (or on a cancel event)
   champsim_build.py             build and run ChampSim in a private copy of its source tree
   prebuilt.py                   the prebuilt base tree each candidate build starts from
   static_checks.py, fitness.py  EVOLVE-BLOCK rules and forbidden calls; named, versioned fitness functions
+  screen.py                     the duplicate screen's behavior keys and index
   policies/                     evaluator policies: compile_only (R7) and champsim_ipc (real fitness)
   evaluate_candidate.py         command line: one candidate x one manifest -> records + summary.json
   openevolve_adapter.py         OpenEvolve's evaluate() for any registered policy, driven by the run's run.json
@@ -238,14 +267,17 @@ scripts/                        llm_fetch.sh, traces_fetch_crc2.py, llm_ping.py,
 examples/function_minimization/ OpenEvolve's own example (v0.4.0), used to test OpenEvolve itself
 docs/status.md                  what works, the evidence, open issues and next steps
 docs/roadmap.md                 the plan to an autonomous, multi-node research system (M0–M7)
+docs/future-work.md             ideas after the baseline campaign, not yet planned
 docs/sjsu-hpc-workflow.md       how to develop on SJSU HPC (for new users and coding agents)
 docs/llm-serving.md             LLM serving on HPC3: GPU facts, pinned assets, R5–R6 and R8 results
 docs/champsim-evaluator.md      how candidates are checked and compiled, and R7 results
 docs/experiment-contract.md     candidate format, manifest, result schema, fitness, failure policy (v0)
 docs/trace-calibration.md       M3: the CRC-2 trace suite, the calibration rules and their results
 docs/run-specs.md               M4: run specs, the swappable parts, and how to add one
-docs/campaigns.md               M5–M6: staged campaigns (GPU generates, CPU arrays evaluate), their state, failure handling, watchdog and limits
+docs/campaigns.md               M5–M6: staged campaigns (GPU generates, CPU arrays evaluate), their state, failure handling, watchdog,
+                                limits, cost and behavioral diversity
 docs/levers/                    one document per research lever, by pipeline stage, and when a lever gets a run-spec switch
+research_notes/                 literature notes behind the metrics and diversity work, with sources
 external/ChampSim/              ChampSim submodule
 runs/                           OpenEvolve output, one directory per job (ignored by git)
 logs/                           Slurm job logs (contents ignored by git)

@@ -31,6 +31,10 @@ Does a campaign find better or more varied policies when it starts from several 
 ## Evidence
 
 - 2026-11-19, design only. The baseline uses one seed, Mockingjay, as ArchAgent v1 did (arXiv 2602.22425, §3.2: it tried LRU first and moved to Mockingjay for faster progress). ArchAgent reports no multi-seed runs.
+- **2026-11-22, the single-seed baseline's outcome** (`crc2-evolve-mj1`, `docs/status.md`):
+  - It found +0.16% over Mockingjay at 20M + 50M, all within one lineage. Three behaviors held 242 of 536 fully scored candidates.
+  - At 50M + 200M its five best behaviors were 0.04–0.05% *below* Mockingjay.
+  - Compare the LRU-seeded pilot, which gained +4.45% over its seed. Starting from a strong policy leaves little room at this evaluation length, which may matter more than the number of seeds (`docs/future-work.md`, idea 1).
 
 ## Costs and risks
 

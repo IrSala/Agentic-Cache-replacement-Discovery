@@ -5,7 +5,9 @@ A campaign runs evolution as a chain of short Slurm jobs instead of one long GPU
 - **Evaluation:** a CPU array scores them on many nodes at once.
 - **Aggregation:** a small job adds the scores to OpenEvolve's database and starts the next generation.
 
-Why stage it at all? In M4's single-job runs, evaluation took about 7× the LLM's time (95.8 s against 13.2 s per iteration), so the GPU sat idle. Splitting the stages lets evaluation spread over CPU nodes, while the GPU is held only for the minutes it's needed. That trade depends on how much LLM work a generation needs: with today's 7B model answering once per candidate, it's about 1% of a generation. A larger model or LLM coding practices would raise it, and past about a quarter, keeping one GPU on would be the better design (section 8).
+Why stage it at all? In M4's single-job runs, evaluation took about 7× the LLM's time (95.8 s against 13.2 s per iteration), so the GPU sat idle. Splitting the stages lets evaluation spread over CPU nodes, while the GPU is held only for the minutes it's needed. That trade depends on how much LLM work a generation needs:
+- **With the 7B answering once per candidate,** it was about 1% of the pilot's generations.
+- **With Qwen3.6-27B and Mockingjay-length prompts** (the baseline campaign `crc2-evolve-mj1`), generation jobs held a GPU for 27% of the active wall time. That's past the quarter at which keeping one GPU on would be the better design (section 8).
 
 ## 1. Starting one
 
@@ -86,7 +88,7 @@ start ──► evaluate(0) = the seed ──► aggregate(0) ──► generate
 
 | Stage | Job | What it does |
 |---|---|---|
-| `generate(g)` | `slurm/campaign_generate.sbatch`: 1 A100 or H100 (`--gres=gpu:1`, P100 nodes excluded), 4 CPUs, 24 GB, 30 min | Starts the model server from the spec's model profile and loads the newest checkpoint. It samples one parent per candidate, round-robin over the islands, and builds each prompt as OpenEvolve's worker does. It sends all the prompts at once, since vLLM batches them. Each reply is parsed as a full rewrite. A reply with no code, an exact copy of its parent, or code over `max_code_length` is recorded as rejected and never evaluated. Then it submits the evaluation and the aggregation |
+| `generate(g)` | `slurm/campaign_generate.sbatch`: 1 A100 or H100 (`--gres=gpu:1`, P100 nodes excluded), 4 CPUs, 24 GB, `generate_minutes` (30 by default; 480 for the baseline's 27B, section 6) | Starts the model server from the spec's model profile and loads the newest checkpoint. It samples one parent per candidate, round-robin over the islands, and builds each prompt as OpenEvolve's worker does. It sends all the prompts at once, since vLLM batches them. Each reply is parsed as a full rewrite. A reply with no code, an exact copy of its parent, or code over `max_code_length` is recorded as rejected and never evaluated. Then it submits the evaluation and the aggregation |
 | `evaluate(g)` | `slurm/campaign_evaluate.sbatch`: an array, one task per unique candidate; `cpus_per_candidate` CPUs, 1 GB each (at least 2 GB); the policy's worst-case time + 10 min | `evaluate_candidate` with the spec's policy: M2's records, statuses and cache. `champsim_ipc` runs a candidate's traces longest first, so fewer CPUs than traces can finish as soon (section 8). Exits 0 for any candidate outcome and 1 for an infrastructure failure |
 | `aggregate(g)` | `slurm/campaign_aggregate.sbatch`: 1 CPU, 4 GB, 20 min, `afterany` on the array | Retries missing evaluations, or adds every program in iteration order, as OpenEvolve's controller does. It saves the checkpoint and the generation's `summary.json`, then submits `generate(g+1)`, finishes or halts |
 
@@ -248,6 +250,14 @@ The efficiency work (section 8) added these:
 
 **The real stage scripts** ran one generation on coe-hpc1 with a stand-in `sbatch` that recorded each command.
 
+**On HPC3, the baseline campaign (2026-11-19 to 2026-11-21),** `crc2-evolve-mj1`, was the first long campaign with the 27B, a Mockingjay seed and the duplicate screen. It ran 25 generations × 42 candidates in 43.3 h.
+- **A halt and resume:** on 2026-11-20 a system update changed most CPU nodes' compiler. The evaluator's compiler check failed every evaluation built on an updated node, and after a task failed 3 times the campaign halted with `halted: infra`, as designed (`docs/status.md` issue 20).
+- **Back to work:** the LRU baselines were rebuilt with the new compiler and matched the old ones exactly, then `campaign-resume EXCLUDE_EVALUATE=` continued it the same day. It finished with no further faults.
+
+**The 295A demo (2026-12-04),** `demo-295a-1` (spec `configs/runs/demo-295a.yaml`), ran the baseline's settings for 1 generation × 6 candidates, recorded end to end. It took 0.8 h and 11.0 CPU-hours, with the generation job on an H100.
+
+Job IDs and full results are in `docs/status.md`.
+
 **On HPC3, after the pilot (2026-10-29),** `fix-dev-a` (spec `m6-dev-v2`) tested the fixes for issues 14–16:
 - **An H100:** with every A100 node excluded, generation 1 ran on `g18`'s H100, and `generation.json` recorded the GPU.
 - **The wall time:** generation 2's job was submitted held. The heartbeat recorded the hold, and `campaign-status` showed it. Released past the limit, the job ended the campaign as `finished (wall_time)` without starting the model.
@@ -334,17 +344,24 @@ A checkpoint can hold fewer programs than were added. When a program takes over 
 - **Time:** 2.0 hours in all, with about 2–3 min per generation job and 54–60 min per evaluation.
 - **Failures:** 41 of 84 replies failed to build or run, about as often as the pilot's first two generations.
 
-**What comes next, and when** (decided 2026-10-29, from the measurements above):
+**The baseline campaign (2026-11-19 to 2026-11-21; `crc2-evolve-mj1`, 25 generations × 42 candidates × 8 CPUs, the duplicate screen on bzip2 + soplex):**
+- **Total:** 2,673 CPU-hours (`sacct`), against `campaign-estimate`'s 5,976.
+- **Efficiency 86%:** 2,099.8 of 2,447.0 CPU-hours held by evaluation tasks were spent simulating, which is 3.92 CPU-hours held per evaluation. The screen stopped 290 of 624 evaluations early.
+- **GPU:** 10.8 GPU-hours. A generation job took 30–53 min on an A100 and 8–14 on an H100, 27% of the campaign's 40.1 active hours.
+- **Performance against compute:** the best so far reached 99.7% of its final gain by generation 7, at 701 CPU-hours held (29% of the total). The remaining 1,750 CPU-hours added 0.0004%.
+
+**What comes next, and when** (decided 2026-10-29, from the measurements above; the baseline's numbers changed two of the triggers, as noted):
 1. **One 1-CPU task per (candidate, trace).**
    - **How:** an array over the pairs, longest first. Each task runs `evaluate(..., trace=)`, as `slurm/calibrate_array.sbatch` does, and aggregation scores the 14 records.
    - **Do it** if `campaign-report` shows efficiency under 80% with 8 CPUs, or if tasks start waiting in the queue: 1-CPU tasks with 2.5-hour limits fit backfill gaps more easily.
+   - **The baseline measured 86%,** so efficiency alone no longer calls for it.
    - **Why an array, not packing:** these tasks run 9–75 min, vary in length and are retried one by one. That's what arrays are for; packing many tasks into one job (GNU parallel, pilot jobs) suits short tasks.
 2. **Overlapping generations.**
    - **How:** generation g+1's job starts when about 75% of generation g is scored, and the rest join the database when they finish. This is the queue-like behavior of OpenEvolve's own parallel controller, AlphaEvolve and FunSearch, while the GPU is still held for about 2 min per generation.
    - **Do it** if the tail is at least 20% of a generation's wall time; it was a median of about 25% in the pilot.
    - **Watch:** asynchronous search favors candidates that evaluate faster (evaluation-time bias). Here those are mostly candidates with fewer cycles, so the bias runs with the fitness.
-3. **A GPU that stays on**, as a pilot-job service with a work queue: only if LLM work would keep it at least 25% busy, for example with a larger model, several samples per candidate or an LLM critic. Today it's about 1%, but that reflects the current model used the simplest way: Qwen2.5-Coder-7B (7.6B parameters), one reply of about 1,100 tokens per candidate, with no reasoning and no second try. A larger model (a 32B one does about 4× the work per token and needs an 80 GB H100) or LLM coding practices would raise it: a compile-and-repair loop for rewrites that don't build, best-of-n replies, reasoning before code, or a fast and a strong model together, as AlphaEvolve does. In the pilot, 40% of the 240 rewrites added nothing new (28 copies of their parent, 30 duplicates, 37 that failed to build or run). Each practice is a search lever, to be compared by results per GPU-hour; self-repair often gains less once its cost is counted. Several centers cancel jobs that leave a GPU idle for 1–2 hours (UF, Yale, Princeton).
-4. **Not planned:** cascade or multi-fidelity evaluation, which changes the fitness, so it's a research lever; and the `nsfq*` H100s, which are a policy question (`docs/sjsu-hpc-workflow.md` §2.3).
+3. **A GPU that stays on**, as a pilot-job service with a work queue: only if LLM work would keep it at least 25% busy, for example with a larger model, several samples per candidate or an LLM critic. **With the 27B, the baseline's generation jobs held a GPU 27% of its active wall time.** Most of that was on A100s, where only 2–3 Mockingjay-length requests fit in the KV cache at once (`configs/models/qwen3.6-27b-fp8-v2.env`), so this is now worth a measurement of its own. In the pilot it was about 1%, which reflected the model then used the simplest way: Qwen2.5-Coder-7B (7.6B parameters), one reply of about 1,100 tokens per candidate, with no reasoning and no second try. A larger model (a 32B one does about 4× the work per token and needs an 80 GB H100) or LLM coding practices would raise it: a compile-and-repair loop for rewrites that don't build, best-of-n replies, reasoning before code, or a fast and a strong model together, as AlphaEvolve does. In the pilot, 40% of the 240 rewrites added nothing new (28 copies of their parent, 30 duplicates, 37 that failed to build or run). Each practice is a search lever, to be compared by results per GPU-hour; self-repair often gains less once its cost is counted. Several centers cancel jobs that leave a GPU idle for 1–2 hours (UF, Yale, Princeton).
+4. **Not planned:** cascade or multi-fidelity evaluation, which changes the fitness, so it's a research lever (now written up in `docs/future-work.md`, idea 1, after the baseline's gain didn't hold at 50M + 200M); and the `nsfq*` H100s, which are a policy question (`docs/sjsu-hpc-workflow.md` §2.3).
 
 **Sources:**
 - [Princeton's jobstats](https://github.com/PrincetonUniversity/jobstats/)
@@ -436,14 +453,26 @@ A checkpoint can hold fewer programs than were added. When a program takes over 
   - **The cause:** an indexing bug, fixed the same day. The seed, scored from the pilot's cache, was never indexed.
   - **Even with the bug fixed,** bzip2 would have made one wrong match, 0.010% off. bzip2 and soplex together separate every behavior in both campaigns.
 - **Screening on bzip2 and soplex (decided 2026-11-13):** `trace: [bzip2_183B, soplex_66B]`. It's built and tested locally, with no wrong match in either campaign's replay. The longer screen costs 43% of the CPU-hours it frees on the pilot: 235 of 812 instead of 412.
-- **Still to run:** the same replay on `crc2-evolve-c2`'s records.
+- **First paired run on HPC3 (2026-11-19 to 2026-11-21):** the baseline campaign screened 290 of 624 evaluations, with 1 false match in 30 audits, 0.005% off in fitness. On its records, soplex alone would have made the same single wrong match, and bzip2 alone 15. So a trace that is clean on one campaign isn't necessarily clean on the next.
 - The design, the evidence and the decisions are in `docs/levers/evaluation/duplicate-screen.md`.
+
+**The baseline campaign** (`make campaign-diversity C=crc2-evolve-mj1`):
+
+| Measure | Value |
+|---|---|
+| Replies | 1,050: 63 rejected (62 copies of the parent), 88 failed, 899 valid (85.6%), 672 novel (64%), 195 improving (18.6%) |
+| Behaviors | 193; Hill 1 45.9, Hill 2 13.6; Vendi 36.0 at 0.1% |
+| New to the campaign | 192 replies showed a behavior the campaign hadn't seen; 4 beat the best so far |
+| Concentration | three behaviors (first found in generations 3, 7 and 15) hold 242 of the 536 fully scored candidates, all one Mockingjay lineage |
+| Kept population | 21–26 behaviors among its 50 programs |
+
+Novel replies were more common than in the pilot (64% against 40%), and improving ones slightly more (18.6% against 16%), but almost all of them refined one lineage. Its best behaviors didn't hold their gain at 50M + 200M (`docs/status.md`).
 
 **Why per-trace identity:**
 - **What papers use to compare LLC policies:** speedup, hit rate or MPKI per workload; the share of the gap to Belady's optimal policy closed (EVA); or agreement with optimal decisions (Hawkeye, Glider, Parrot, LRB).
 - **No standard compares two policies' behavior directly.** One thesis reports hit-set overlap (IoU 0.97 for PRRIP vs RRIP).
 - **LLM-driven LLC search** measures diversity in code (CacheFit) or not at all (CacheForge).
-- The finer measures need a replay of LLC access streams, not yet built.
+- The finer measures need a replay of LLC access streams, not yet built. What it could report beyond hits and misses, and an LLM-labeling alternative, are in `docs/future-work.md`, ideas 4 and 5.
 
 The sources are in `research_notes/` (`LLC policy and evolutionary search metrics/` and `Policy comparison beyond IPC/`).
 
