@@ -6,12 +6,19 @@ Agreed 2026-10-23. This takes the repo from Phase 1's compile-only loop to a too
 
 Each milestone gets its own detailed plan and review stop before implementation. Progress is tracked in `docs/status.md`.
 
+**Progress (2026-12-09):**
+- **Done:** M0–M6, plus the efficiency work's phases 0–1 (row E).
+- **The baseline campaign `crc2-evolve-mj1`** (2026-11-19 to 2026-11-21) is the reference M7's comparisons start from.
+- **Ideas raised since,** not yet part of this plan, are in `docs/future-work.md`.
+
+The architecture below is as built; where the plan of 2026-10-23 differs from what was built, the text says so.
+
 ## Target architecture
 
 This is BUILD_PLAN phase 6, staged generations, adjusted for failures.
 
 ```
-make campaign-start EXP=<manifest>
+make campaign-start SPEC=<run spec>          (planned as EXP=<manifest>; run specs replaced that in M4)
         │
         ▼
   ┌─ generation g (GPU, minutes) ─────────────────────────────────────────────┐
@@ -49,23 +56,29 @@ make campaign-start EXP=<manifest>
 | Can jobs submit jobs? | **Yes**: compute nodes have `sbatch`/`squeue`/`sacct`, and `sbatch --test-only` worked from `c20` |
 | `scrontab` | **Disabled** (`ScronParameters = (null)`), so the watchdog is built from Slurm jobs, as above |
 | `JobRequeue` | 1: jobs are requeued after a node failure, so every stage must be idempotent |
-| Mail | `MailProg = /bin/mail`, so `--mail-type=FAIL` can be used (delivery is tested in M6). The address comes from `AFAR_MAIL_USER`, never from the repo. |
+| Mail | `MailProg = /bin/mail`, so `--mail-type=FAIL` can be used. The address comes from `AFAR_MAIL_USER`, never from the repo. **M6's delivery test (job 96270) found that compute nodes have no mail program,** so campaigns mail through Slurm's own message instead (`docs/campaigns.md` §5). |
 | Limits | `MaxArraySize` 1001 (indices 0–1000), `MaxJobCount` 10000, `normal` QOS with no per-user cap, `gpu3nodes` 2 nodes per user |
 | Storage | `/data` 96% full (4.1 TB free; inodes 2% used), `/scratch` 90% (12 TB free) |
 
-## Research levers: one manifest, swappable parts
+## Research levers: one run spec, swappable parts
 
-Each experiment manifest, `configs/experiments/<id>.json` (JSON per contract §2, so the evaluator stays standard-library only), names one choice for each lever. It's immutable once a campaign uses it, and its sha256 goes into every result. So two campaigns that differ in one lever can be compared directly.
+The plan of 2026-10-23 put every lever in the experiment manifest. M4 split them instead:
+- **A run spec,** `configs/runs/<name>.yaml` (`docs/run-specs.md`), names one part for each lever.
+- **The experiment manifest,** `configs/experiments/<id>.json` (JSON per contract §2, so the evaluator stays standard-library only), keeps only what the evaluator needs: traces, lengths, fitness and limits.
+- **Every part is immutable once a run uses it,** and every input's sha256 goes into `run.json` and every result. So two campaigns that differ in one lever can be compared directly.
+
+What each lever has taught us so far is in `docs/levers/`.
 
 | Lever | Where it lives | How to swap it |
 |---|---|---|
-| Evaluator policy | `evaluator/policies/<name>.py`, each implementing one interface: `static_check → build → run → score`, found by name | Today's stub becomes the `compile_only` policy; the real one is `champsim_ipc` |
+| Evaluator policy | `evaluator/policies/<name>.py`, each implementing one interface: `static_check → build → run → score`, found by name | `evaluator.policy:` in the run spec: `compile_only` or `champsim_ipc` |
 | Fitness | `evaluator/fitness.py`: named, versioned functions (`geomean_ipc_speedup@1`) | Add a function and select it in the manifest |
-| Traces and simulation length | Manifest (`traces` pinned by sha256, `warmup`/`sim` instruction counts) | Edit the manifest |
-| Model | `configs/llm/<profile>.env` (image, model, revision, serving flags) | Add a profile, such as a 14B model, and select it |
-| Prompts | `configs/prompts/<name>/` (system message and templates, through OpenEvolve's `template_dir`) | Add a directory |
-| Search | Manifest's OpenEvolve section (islands, exploitation ratio, population, candidates per generation) | Edit the values |
-| Candidate format | `seeds/<name>.h` plus its EVOLVE-BLOCK rules | Add a seed |
+| Traces and simulation length | Manifest (`traces` pinned by sha256, `warmup`/`sim` instruction counts) | A new manifest, named by `evaluator.experiment:` |
+| Duplicate screen | `evaluator.duplicate_screen` | Off by default; audited when on (`docs/levers/evaluation/duplicate-screen.md`) |
+| Model | `configs/models/<name>.env` (model, revision, serving flags, request settings), after the shared `configs/llm/vllm.env` | `model:` (the 7B and the 27B so far) |
+| Prompts | `configs/prompts/<name>/` (system message and templates, through OpenEvolve's `template_dir`) | `prompt:` |
+| Search | `configs/search/<name>.yaml` (islands, exploitation ratio, population); candidates per generation in the spec's `campaign:` section | `search:` |
+| Starting program | `seeds/<name>.h`, keeping the default seed's frame outside the EVOLVE-BLOCK | `seed:` (LRU or Mockingjay so far) |
 
 ## How failures are handled
 
@@ -82,7 +95,7 @@ Each experiment manifest, `configs/experiments/<id>.json` (JSON per contract §2
 
 ## Milestones
 
-Each milestone ends with a short HPC3 job (`--test-only` first, submitted from g17) and a `docs/status.md` update.
+Each milestone ends with a short HPC3 job (`--test-only` first, submitted from g17) and a `docs/status.md` update. M0–M6 and E's phases 0–1 are done; each one's evidence is in `docs/status.md`, "Next steps".
 
 | # | Milestone (BUILD_PLAN phase) | Deliverables | Done when |
 |---|---|---|---|
@@ -93,8 +106,8 @@ Each milestone ends with a short HPC3 job (`--test-only` first, submitted from g
 | **M4** | Single-job prototype with real fitness (phase 4) | The R7 job with `champsim_ipc` running on the GPU node's CPUs (about 16 CPUs, `parallel_evaluations` 4) and short simulations | Fitness varies across candidates; ≥2 stop-and-resume cycles work; the LLM/evaluation time split is measured, which sizes M5 |
 | **M5** | Staged generations (phases 5–6) | `controller/campaign.py` (the campaign directory, atomic writes, an events JSONL, the stages and the CLI), `oe_adapter.py`, and `executor.py` (Slurm and local executors). `slurm/campaign_generate.sbatch`, `campaign_evaluate.sbatch`, `campaign_aggregate.sbatch`. `make campaign-start/status/stop/resume`. Failure tests on coe-hpc1 with `LocalExecutor` and fakes (`docs/campaigns.md`) | A 3-generation campaign finishes unattended on HPC3. A deliberately killed task is retried, a cancelled stage resumes, and a persistent infrastructure error halts with a clear status |
 | **M6** | Long-run hardening and observability (phases 7–9) | `slurm/campaign_handle.sbatch` (the `afternotok` handler) and `slurm/campaign_heartbeat.sbatch` (reschedules itself hourly with `--begin`, singleton). Also: stop conditions and a budget from `sacct`, a free-space floor on `/data`, a campaign status summary, and mail on halt to `$AFAR_MAIL_USER` after a delivery test (`docs/campaigns.md` §5–6). Storage clean-up was dropped: a candidate's evaluation takes 177 KB. Then the first `crc2-evolve-v1` campaign (moved from M5) | A 48-hour unattended pilot campaign recovers from at least one injected failure, with no manual resubmission |
-| **E** | Using HPC3 efficiently (after the pilot, before M7) | Phase 0: `make campaign-report` and `campaign-estimate`. Phase 1: traces run longest first, 8 CPUs per candidate, and the `crc2-evolve-c2` spec. Phases 2–4 are gated on the measurements (`docs/campaigns.md` §8) | Results are identical on fewer CPUs, and a `crc2-evolve-c2` campaign's evaluation tasks are at least 70% efficient |
-| **M7** | Comparing levers and scaling out (phase 10) | A second model profile, islands across 2 GPU nodes (the QOS cap), `make campaign-compare A B` | Two campaigns that differ in one lever produce a comparable summary |
+| **E** | Using HPC3 efficiently (after the pilot, before M7) | Phase 0: `make campaign-report` and `campaign-estimate`. Phase 1: traces run longest first, 8 CPUs per candidate, and the `crc2-evolve-c2` spec. Phases 2–4 are gated on the measurements (`docs/campaigns.md` §8) | Results are identical on fewer CPUs, and a `crc2-evolve-c2` campaign's evaluation tasks are at least 70% efficient. **Phases 0–1 done (2026-10-29):** identical results on 8 CPUs; 69% efficiency on c2's acceptance run, then 86% on the baseline campaign |
+| **M7** | Comparing levers and scaling out (phase 10) | A second model profile (**done:** Qwen3.6-27B, used by the baseline), islands across 2 GPU nodes (the QOS cap), `make campaign-compare A B`. **Since 2026-11-22:** comparisons are against `crc2-evolve-mj1` at equal generations and CPU-hours, by validated speedup, and the first questions are about the evaluation window (`docs/future-work.md`) | Two campaigns that differ in one lever produce a comparable summary |
 
 **Why this order:**
 - **M1–M3 first:** without real fitness there's nothing to evolve toward, so the evaluator foundation comes before any autonomy.

@@ -93,7 +93,11 @@ Results on `smoke-v1` (1M warmup + 5M simulated instructions):
 **What the table shows:**
 - The seed reproduces LRU exactly, and the pipeline tells SRRIP and SHiP apart from LRU.
 - **DRRIP really runs** (its LLC hits and misses differ from LRU's), but its cycle count is identical. On this trace the LLC barely matters (about 0.1% hit rate; plumbing only, per contract §2).
-- **Cycle counts on `smoke-v1` move in steps of 12,000 cycles** (+12,000 for SRRIP, −24,000 for SHiP, ±0 for DRRIP), so fitness here has a resolution of about 0.064%. The cause isn't explained yet: ChampSim checks for phase completion on every cycle. To be checked on M3's LLC-sensitive traces and longer runs.
+- **Cycle counts on `smoke-v1` move in steps of 12,000 cycles** (+12,000 for SRRIP, −24,000 for SHiP, ±0 for DRRIP), so fitness here has a resolution of about 0.064%. ChampSim checks for phase completion on every cycle, so that isn't the cause.
+  - **Closed in M3** (`docs/status.md` issue 11): on the 14 LLC-sensitive traces, cycle counts resolve to single cycles, and DRRIP differs from LRU.
+  - The step reappears only on near-flat traces such as `tonto_2834B`, which is excluded. Its cause is still unknown.
+
+**Later:** the compiler that builds candidates is each HPC3 node's `/usr/bin/g++`. A system update on 2026-11-20 moved most c-nodes from Red Hat 11.5.0-14 to 11.5.0-17. The evaluator compares a binary's compiler strings with its baselines', so the change surfaced as `infra_error`, and the baselines were rebuilt, identical (`docs/status.md` issue 20).
 
 ## R7: compile-only stub
 

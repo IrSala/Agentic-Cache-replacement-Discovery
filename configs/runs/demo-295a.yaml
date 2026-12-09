@@ -1,0 +1,31 @@
+# The 295A demo video's real campaign: crc2-evolve-mj1's settings (seed, model, prompt, search,
+# evaluator and duplicate screen), cut down to one generation of 6 candidates, so a recording
+# sees every stage (generate, evaluate, aggregate) in about an hour and a half.
+# - The seed was scored on crc2-evolve-v1 by crc2-evolve-mj1, so generation 0 reuses that result.
+# - At most 6 x 6.3 = 38 CPU-hours (make campaign-estimate); copies of the parent, failed builds
+#   and duplicate-screen matches cost less.
+#     make oe-check SPEC=demo-295a
+#     make campaign-estimate SPEC=demo-295a
+#     make campaign-start SPEC=demo-295a NAME=demo-295a-1      (on g17, with AFAR_MAIL_USER set)
+spec_version: 1
+description: 295A demo, the baseline campaign's settings for 1 generation x 6 candidates
+seed: seeds/mockingjay.h
+model: qwen3.6-27b-fp8-v2
+prompt: champsim-crc2-v1
+search: champsim-rewrite-v1
+evaluator:
+  policy: champsim_ipc
+  experiment: crc2-evolve-v1
+  cpus_per_candidate: 8
+  duplicate_screen:
+    trace: [bzip2_183B, soplex_66B]
+    audit_every: 10
+campaign:
+  generations: 1
+  candidates_per_generation: 6      # 2 per island with the search profile's 3 islands
+  max_concurrent_tasks: 6           # 6 x 8 = 48 CPUs
+  max_task_retries: 2
+  max_stage_retries: 2
+  max_wall_hours: 6                 # a safety stop only
+  generate_minutes: 120             # 6 Mockingjay-length requests; mj1's 42 took 30-53 min on an A100
+  max_cpu_hours: 100                # a safety stop only: the estimate (38) plus room for retries

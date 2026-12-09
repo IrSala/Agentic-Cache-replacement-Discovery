@@ -19,7 +19,9 @@ estimate  Replays a candidate's traces longest first on cpus_per_candidate CPUs,
           ran about 20% slower than the pilot's candidates did, which roughly offsets the wait
           for a generation's slowest task, so a generation's estimate is close and its CPU-hours
           err high (checked against crc2-evolve-c1). Scales to a generation and to
-          max_wall_hours, and warns when max_cpu_hours would end the campaign first.
+          max_wall_hours, and warns when max_cpu_hours would end the campaign first. It also gives
+          the slowest case, every generation job running to campaign.generate_minutes, and warns
+          when max_wall_hours would then end a campaign that should stop at `generations`.
 """
 
 import argparse
@@ -94,6 +96,7 @@ def campaign_report(c):
     rows, per_trace = [], {}
     held = simulated = gpu_s = 0.0
     fresh_n = cached_n = screened_n = 0
+    best_so_far = None
     for g in sorted(int(p.name) for p in (c.path / "generations").glob("*") if p.name.isdigit()):
         row = {"generation": g}
         gen = generated.get(g)
@@ -108,10 +111,13 @@ def campaign_report(c):
                     row["gpu_wait_min"] = minutes(T(sub["at"]), start)
         first = next((T(e["at"]) for e in submitted if e["stage"] == "evaluate" and e["generation"] == g), None)
         ends, cached, screened = [], 0, 0
+        gen_best = None
         for f in sorted((c.gen_dir(g) / "results").glob("*.json")):
             if ".infra-" in f.name:
                 continue
             r = cp.read_json(f)
+            if r["status"] == "completed" and r.get("fitness") is not None:
+                gen_best = r["fitness"] if gen_best is None else max(gen_best, r["fitness"])
             s = r["summary"]
             start, end = T(s["started_at"]), T(s["finished_at"])
             if s.get("cached") or (first and start < first):
@@ -134,6 +140,12 @@ def campaign_report(c):
         cached_n += cached
         screened_n += screened
         row.update(evaluated=len(ends), cached=cached, screened=screened)
+        # Performance against compute: the best fitness found by the end of this generation, and the
+        # CPU-hours spent by then (cached evaluations are free; screened ones count what they ran).
+        if gen_best is not None:
+            best_so_far = gen_best if best_so_far is None else max(best_so_far, gen_best)
+        row.update(best=gen_best, best_so_far=best_so_far, cpu_hours_held_cum=round(held / 3600, 1),
+                   cpu_hours_simulating_cum=round(simulated / 3600, 1))
         if ends and first:
             ends.sort()
             row.update(half_min=minutes(first, at_fraction(ends, 0.5)), three_quarters_min=minutes(first, at_fraction(ends, 0.75)),
@@ -223,6 +235,12 @@ def print_campaign(rep, sacct=None):
     if sacct:
         print(f"  sacct, evaluation tasks: {sacct['tasks']} tasks; CPU efficiency (TotalCPU / held) "
               f"{sacct['efficiency']:.0%}; peak memory {sacct['max_rss_gb']} GB of {sacct['mem_request_gb']} GB requested")
+    print("  performance against compute (CPU-hours by the end of each generation):")
+    print("  gen      best  best so far  CPU-h held  CPU-h simulating")
+    for r in rep["generations"]:
+        b = f"{r['best']:.6f}" if r.get("best") is not None else "-"
+        bsf = f"{r['best_so_far']:.6f}" if r.get("best_so_far") is not None else "-"
+        print(f"  {r['generation']:>3}  {b:>8}  {bsf:>11}  {r['cpu_hours_held_cum']:>10,}  {r['cpu_hours_simulating_cum']:>16,}")
     if rep["traces"]:
         print("  trace run times, completed candidates (s):   median     min     max   share")
         for t in rep["traces"]:
@@ -278,6 +296,17 @@ def estimate(spec_ref):
     if params.get("max_wall_hours"):
         gens = min(gens, int(params["max_wall_hours"] * 3600 // generation_s))
     out.update(generations=gens, hours=round(gens * generation_s / 3600, 1), cpu_hours=round(gens * expected))
+    # The slowest case: every generation job runs to its time limit (a slow GPU, long prompts), still
+    # without GPU waits. max_wall_hours is a safety stop, so it shouldn't end a campaign that stops at
+    # `generations` even then.
+    slowest_s = 60 * params["generate_minutes"] + waves * candidate_s
+    out.update(generate_minutes=params["generate_minutes"], generations_set=params["generations"],
+               hours_slowest=round(params["generations"] * slowest_s / 3600, 1))
+    if params.get("max_wall_hours") and gens == params["generations"] \
+            and params["max_wall_hours"] < out["hours_slowest"]:
+        out["warnings"].append(f"max_wall_hours {params['max_wall_hours']} would end the campaign before its "
+                               f"{params['generations']} generations if every generation job ran to its "
+                               f"{params['generate_minutes']}-minute limit ({out['hours_slowest']} h)")
     if params.get("max_cpu_hours") and params["max_cpu_hours"] < out["cpu_hours"]:
         reached = int(params["max_cpu_hours"] // expected)
         out["warnings"].append(f"max_cpu_hours {params['max_cpu_hours']} would halt the campaign (budget) after about "
@@ -295,6 +324,8 @@ def print_estimate(e):
           f"{e['generation_minutes']} min without GPU waits; {e['cpu_hours_per_generation']} CPU-hours "
           f"({e['cpu_hours_per_generation_max']} if every candidate runs every trace)")
     print(f"  the campaign: {e['generations']} generation(s) in about {e['hours']} h, about {e['cpu_hours']:,} CPU-hours")
+    print(f"  at most {e['hours_slowest']} h for all {e['generations_set']} generations if each generation job ran "
+          f"to its {e['generate_minutes']}-minute limit (without GPU waits)")
     for w in e["warnings"]:
         print(f"  warning: {w}")
 

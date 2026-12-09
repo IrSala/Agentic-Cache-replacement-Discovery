@@ -6,7 +6,11 @@ and starts the next generation (docs/campaigns.md).
     python -m controller.campaign status CAMPAIGN
     python -m controller.campaign stop CAMPAIGN [--now]  halt after the current stage (writes STOP);
                                                          --now also cancels its jobs
-    python -m controller.campaign resume CAMPAIGN     resubmit the current stage; stages are idempotent
+    python -m controller.campaign resume CAMPAIGN [--exclude-evaluate NODES]
+                                                      resubmit the current stage; stages are idempotent.
+                                                      --exclude-evaluate keeps every later evaluation
+                                                      job off NODES, e.g. after a node's compiler
+                                                      changed; "" clears it
     python -m controller.campaign generate|evaluate-task|aggregate --campaign C --generation G ...
                                                       (what the stage jobs run)
     python -m controller.campaign handle|heartbeat --campaign C ...
@@ -27,7 +31,7 @@ is a directory, or an id under $AFAR_RESULTS/campaigns/. Everything a campaign
 knows is in its directory, written atomically, so any stage can be rerun:
     campaign.json       the run record: parts, input sha256s, commits, executor
     status.json         state (running | finished | halted), generation, stage, jobs, attempt,
-                        stage_job, handler_job, stage_attempt
+                        stage_job, handler_job, stage_attempt, evaluate_exclude (set by resume)
     events.jsonl        one line per transition, submission, retry, failure, halt and mail
     heartbeat.json      the heartbeat's last run and its successor's job
     budget.json         CPU- and GPU-hours used so far, from sacct
@@ -69,6 +73,7 @@ EXECUTORS = ("slurm", "local")
 LOCAL_EXECUTORS = {}             # campaign directory -> its LocalExecutor, shared by every stage in this process
 # Any GPU vLLM can use: an A100 or an H100 (job 98572), whichever frees first; the pilot's generation 5
 # waited 35.4 h for an A100 alone (docs/status.md, issue 14). gpuqs's P100s are always excluded.
+# time: the spec's campaign.generate_minutes (default 30) replaces it when a job is submitted.
 GENERATE_RESOURCES = {"partition": "gpuqs", "gres": "gpu:1", "cpus-per-task": 4, "mem": "24G", "time": "00:30:00"}
 NO_VLLM_NODES = ("g[1-15]",)     # gpuqs's P100 nodes: compute capability 6.0, below the 8.0 bf16 needs
 AGGREGATE_RESOURCES = {"partition": "cpuqs", "cpus-per-task": 1, "mem": "4G", "time": "00:20:00"}
@@ -103,6 +108,19 @@ def campaigns_root():
 def read_json(path, default=None):
     path = Path(path)
     return json.loads(path.read_text()) if path.exists() else default
+
+
+def split_nodes(text):
+    """A comma-separated node list, keeping Slurm ranges whole: "c18,homacs[1-2,4]" -> ["c18", "homacs[1-2,4]"]."""
+    nodes, depth, part = [], 0, ""
+    for ch in text:
+        depth += {"[": 1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            nodes.append(part)
+            part = ""
+        else:
+            part += ch
+    return [n.strip() for n in nodes + [part] if n.strip()]
 
 
 def hms(seconds):
@@ -179,13 +197,15 @@ class Campaign:
                 "time": hms(limit + EVALUATE_MARGIN_S)}
 
     def submit(self, stage, g, **kwargs):
-        resources = {"generate": GENERATE_RESOURCES, "aggregate": AGGREGATE_RESOURCES,
-                     "handle": HANDLE_RESOURCES}.get(stage) or self.evaluate_resources()
+        resources = {"generate": dict(GENERATE_RESOURCES, time=hms(60 * self.param("generate_minutes"))),
+                     "aggregate": AGGREGATE_RESOURCES, "handle": HANDLE_RESOURCES}.get(stage) or self.evaluate_resources()
         exclude = set(kwargs.pop("exclude", ()))
         if stage == "generate":
             exclude |= set(self.meta.get("exclude", [])) | set(NO_VLLM_NODES)
             if g in self.faults().get("generate_hold", []):
                 kwargs["hold"] = True
+        elif stage == "evaluate":
+            exclude |= set((self.status or {}).get("evaluate_exclude") or [])
         job = self.executor().submit(stage, str(self.path), g, resources=resources, exclude=sorted(exclude), **kwargs)
         self.event("submitted", stage=stage, generation=g, job_id=job, exclude=sorted(exclude),
                    indices=kwargs.get("indices"), after=kwargs.get("after"))
@@ -346,7 +366,9 @@ def generate(c, g, api_base=None, needs_llm=False, job=None):
                      "token_usage": reply["token_usage"], "llm_seconds": reply["seconds"]}
             code = oe.parse_rewrite(reply["response"], config.language)
             reason = reply["error"] or (None if code else "no code found in the reply")
-            if not reason and code == parent.code:
+            # Compared stripped: the parser strips a reply, while a seed is stored as read, with its
+            # final newline, so a copy of the seed used to pass (docs/status.md issue 18).
+            if not reason and code.strip() == parent.code.strip():
                 reason = "identical to the parent program"
             if not reason and len(code) > config.max_code_length:
                 reason = f"longer than max_code_length ({len(code)} > {config.max_code_length})"
@@ -840,6 +862,8 @@ def show_status(c):
     print(f"  now: generation {st['generation']} of {c.params['generations']}, {st['stage']}, attempt "
           f"{st.get('attempt', 1)}" + (f" (stage job attempt {st['stage_attempt']})" if st.get("stage_attempt", 1) > 1 else "")
           + f", jobs {st.get('jobs')}; updated {st['updated_at']}")
+    if st.get("evaluate_exclude"):
+        print(f"  evaluation jobs exclude: {','.join(st['evaluate_exclude'])} (set by resume)")
     for gd in sorted(c.path.glob("generations/*"), key=lambda p: int(p.name)):
         s = read_json(gd / "summary.json")
         if s:
@@ -892,7 +916,9 @@ def stop(c, cancel=False):
     return 0
 
 
-def resume(c):
+def resume(c, exclude_evaluate=None):
+    """exclude_evaluate: nodes every later evaluation job avoids, kept in status.json until a resume
+    changes it ([] clears it); None keeps the current list."""
     st = c.status
     if st["state"] == "finished":
         print(f"campaign {c.id} already finished")
@@ -907,11 +933,16 @@ def resume(c):
         (c.path / "STOP").unlink()
         c.event("stop_cleared")
     g, stage = st["generation"], st["stage"]
-    c.event("resumed", generation=g, stage=stage, previous=st["state"], mail=mail_enabled())
+    if exclude_evaluate is not None:
+        c.set_status(evaluate_exclude=sorted(set(exclude_evaluate)))
+    c.event("resumed", generation=g, stage=stage, previous=st["state"], mail=mail_enabled(),
+            evaluate_exclude=c.status.get("evaluate_exclude") or [])
     restart_stage(c, operator=True)
     c.set_status(reason=None, message=None)
     ensure_heartbeat(c)
-    print(f"campaign {c.id}: resumed at generation {g}, {stage}")
+    print(f"campaign {c.id}: resumed at generation {g}, {stage}"
+          + (f"; evaluation jobs exclude {','.join(c.status['evaluate_exclude'])}"
+             if c.status.get("evaluate_exclude") else ""))
     warn_without_mail()
     return 0
 
@@ -1031,6 +1062,9 @@ def selftest(keep=False):
         cands = [e["candidate_id"] for e in gen1 if "candidate_id" in e]
         check("(f) duplicates are evaluated once", len(uniq) == len(set(cands)) < len(cands),
               f"{len(cands)} candidates, {len(uniq)} evaluations")
+        copies = [e for e in gen1 if seed.strip() in (e.get("response") or "")]
+        check("(issue 18) a copy of the seed is rejected as identical to its parent, despite its final newline",
+              copies and all(e.get("rejected") == "identical to the parent program" for e in copies), f"{len(copies)} copies")
         s = read_json(c.gen_dir(3) / "summary.json")
         check("statuses vary across candidates", len(s["statuses"]) >= 2, str(s["statuses"]))
 
@@ -1054,11 +1088,24 @@ def selftest(keep=False):
               [r["generation"] for r in rep["generations"]] == [0, 1, 2, 3] and rep["evaluations"] + rep["cached"] == files
               and len(rep["traces"]) == len(manifest["traces"]),
               f"{rep['evaluations']} evaluated, {rep['cached']} cached, {len(rep['traces'])} traces")
+        bsf = [r["best_so_far"] for r in rep["generations"]]
+        cum = [r["cpu_hours_held_cum"] for r in rep["generations"]]
+        check("(metrics) campaign-report: the best so far against cumulative CPU-hours",
+              None not in bsf and bsf == sorted(bsf) and bsf[-1] == max(r["best"] or 0 for r in rep["generations"])
+              and cum == sorted(cum) and cum[-1] == rep["cpu_hours_held"], f"best {bsf}, CPU-hours {cum}")
         est = report.estimate(spec_path)
         warned = report.estimate(variant("over-budget", max_wall_hours=1000, max_cpu_hours=1e-9))
         check("(efficiency) campaign-estimate, and its budget warning", est["generations"] == 3
               and est["candidate_minutes"] > 0 and not est["warnings"]
               and any("max_cpu_hours" in w for w in warned["warnings"]), (warned["warnings"] or ["no warning"])[0][:60])
+        # A slow LLM: 3 generations fit max_wall_hours 2 at the usual pace, but not if each generation job
+        # ran to its 60-minute limit; with max_wall_hours 4 they do.
+        slow = report.estimate(variant("slow-llm", generate_minutes=60, max_wall_hours=2))
+        roomy = report.estimate(variant("slow-llm-roomy", generate_minutes=60, max_wall_hours=4))
+        check("(efficiency) campaign-estimate: the slowest case against max_wall_hours",
+              slow["generations"] == 3 and 3 <= slow["hours_slowest"] < 4 and not roomy["warnings"]
+              and any("60-minute limit" in w for w in slow["warnings"]),
+              f"{slow['hours_slowest']} h; " + (slow["warnings"] or ["no warning"])[0][:60])
 
         # (diversity) behaviors from per-trace results (controller/diversity.py): identical cycle vectors are
         # one behavior; 0.05% apart is another unless the threshold is 0.1%; and this campaign's candidates
@@ -1076,6 +1123,12 @@ def selftest(keep=False):
               0 < d["behaviors"] <= d["candidates"] and [r["generation"] for r in div["generations"]] == [0, 1, 2, 3]
               and div["cross_check"]["agree"] and div["separation"] is not None,
               f"{d['candidates']} candidates, {d['behaviors']} behaviors, {div['cross_check']['candidates']} with miss data")
+        rows = div["generations"]
+        check("(metrics) campaign-diversity: each reply is rejected, failed or valid; novel and improving are valid",
+              all(r["rejected"] + r["failed"] + r["valid"] == r["replies"] and r["improving"] <= r["valid"]
+                  and r["novel"] <= r["valid"] for r in rows) and sum(r["failed"] for r in rows) > 0
+              and sum(r["valid"] for r in rows) > 0,
+              ", ".join(f"g{r['generation']} {r['rejected']}/{r['failed']}/{r['valid']}/{r['novel']}/{r['improving']}" for r in rows))
 
         # (screen) the duplicate screen replayed (diversity.screen_rows): a candidate matches only behaviors that
         # earlier generations completed; a screening result two behaviors share is ambiguous and never screened;
@@ -1217,6 +1270,21 @@ def selftest(keep=False):
         check("(c) a persistent infra failure halts", st["state"] == "halted" and st["reason"] == "infra"
               and "task 0" in st["message"] and "injected" in st["message"], st.get("message", "")[:90])
         check("(c) and mails", mailed(c2, "infra"))
+        # A resume can keep every later evaluation job off nodes (crc2-evolve-mj1, whose c-nodes' compiler changed).
+        (c2.path / "faults.json").write_text(json.dumps({}))
+        before = len(c2.executor().submitted)
+        resume(c2, exclude_evaluate=split_nodes("c18,homacs[1-2,4]"))
+        drain_local(c2)
+        after = c2.executor().submitted[before:]
+        evals = [s["exclude"] for s in after if s["stage"] == "evaluate"]
+        gens = [s["exclude"] for s in after if s["stage"] == "generate"]
+        resumed = [e for e in read_events(c2) if e["event"] == "resumed"]
+        check("(c) resume --exclude-evaluate: every later evaluation avoids the nodes",
+              c2.status["state"] == "finished" and len(evals) >= 2
+              and all({"c18", "homacs[1-2,4]"} <= set(x) for x in evals)
+              and gens and not any("c18" in x for x in gens)
+              and resumed[-1]["evaluate_exclude"] == ["c18", "homacs[1-2,4]"],
+              f"{c2.status['state']}; evaluation excludes {evals}, generation excludes {gens}")
 
         # (e) a STOP file halts after the current stage; resume clears it.
         c3 = start(spec_path, name="selftest-e", executor="local")
@@ -1317,7 +1385,8 @@ def selftest(keep=False):
         cz.submit_generation(1)
         gen = next((s for s in (fake / "sbatch.log").read_text().splitlines() if "campaign_generate.sbatch" in s), "")
         check("(issue 14) the generation job's Slurm flags", all(x in gen for x in (
-            "--partition=gpuqs", "--gres=gpu:1", "--exclude=g[1-15]", "--hold")) and "a100" not in gen, gen[-90:])
+            "--partition=gpuqs", "--gres=gpu:1", "--exclude=g[1-15]", "--hold", "--time=00:30:00")) and "a100" not in gen,
+              gen[-90:])
         # (issue 14) why a queued job waits, from squeue; nothing for a running job.
         submitted = datetime.datetime.now() - datetime.timedelta(hours=2)
         os.environ["FAKE_SQUEUE_OUT"] = f"PENDING|Priority|{submitted.isoformat(timespec='seconds')}"
@@ -1462,6 +1531,9 @@ def main():
         p.add_argument("campaign")
         if name == "stop":
             p.add_argument("--now", action="store_true", help="also cancel the current stage's jobs, and halt now")
+        if name == "resume":
+            p.add_argument("--exclude-evaluate", help="nodes to keep every later evaluation job off, e.g. "
+                                                      "c18,homacs[1-4]; \"\" clears the list; omitted keeps it")
     for name in ("generate", "evaluate-task", "aggregate", "handle", "heartbeat"):
         p = sub.add_parser(name)
         p.add_argument("--campaign", default=os.environ.get("AFAR_CAMPAIGN"))
@@ -1482,14 +1554,18 @@ def main():
         if args.selftest:
             return selftest(args.keep)
         if args.command == "start":
-            c = start(args.spec, args.name, args.executor, [n for n in args.exclude.split(",") if n])
+            c = start(args.spec, args.name, args.executor, split_nodes(args.exclude))
             return 1 if drain_local(c) and c.status["state"] != "finished" else 0
         if args.command is None:
             parser.error("a command, or --selftest")
         if args.command in ("status", "stop", "resume"):
             c = Campaign(args.campaign)
-            code = stop(c, args.now) if args.command == "stop" else \
-                {"status": show_status, "resume": resume}[args.command](c)
+            if args.command == "stop":
+                code = stop(c, args.now)
+            elif args.command == "resume":
+                code = resume(c, None if args.exclude_evaluate is None else split_nodes(args.exclude_evaluate))
+            else:
+                code = show_status(c)
             drain_local(c)
             return code
         c = Campaign(args.campaign)

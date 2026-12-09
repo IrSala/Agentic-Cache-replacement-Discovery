@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Stage | generation |
-| Status | replayed 2026-11-15: Qwen3.6-27B FP8 against the pilot's Qwen2.5-Coder-7B on 324 recorded prompts. Not yet run in a campaign |
+| Status | replayed 2026-11-15: Qwen3.6-27B FP8 against the pilot's Qwen2.5-Coder-7B on 324 recorded prompts. Since 2026-11-19 the 27B is the baseline campaign's model (`qwen3.6-27b-fp8-v2`, `crc2-evolve-mj1`). No A/B campaign against the 7B has run |
 | Switch | `model:` in a run spec, naming a profile in `configs/models/` (`docs/run-specs.md`) |
 | Class | changes results |
 
@@ -88,6 +88,17 @@ Steps after these need simulation: whether a candidate behaves differently from 
 - **CPU:** that one evaluation is the seed's, again, about 5.1 CPU-hours on `crc2-evolve-v1`. The evaluator's cache can't reuse the seed's result, since the newline makes the code's hash differ. The duplicate screen, where it's on, would match it to the seed's behavior after its screening traces.
 - **Replies:** about half of generation 1's.
 
+### 2026-11-19 to 2026-11-21: the 27B in the baseline campaign (`crc2-evolve-mj1`)
+
+The baseline uses `qwen3.6-27b-fp8-v2`, the same model with a 64K context, 14,336-token replies and an 8-hour request timeout, for Mockingjay-sized programs. Issue 18 was fixed first, so seed copies are rejected. This is not an A/B test: the seed, prompt and length differ from the pilot's, so it says how the 27B behaves in a campaign, not whether it beats the 7B.
+- **Replies (1,050; `make campaign-diversity`):**
+  - 63 rejected, 62 of them copies of their parent
+  - 88 failed: 65 compile, 20 runtime, 3 invalid
+  - 899 valid (85.6%), 672 novel (64%), 195 improving (18.6%). The 7B's pilot had 73% valid, 40% novel and 16% improving
+- **GPU:** 10.8 GPU-hours. A generation of 42 took 30–53 min on an A100 and 8–14 min on an H100. No request timed out.
+- **Results:** the best was +0.16% over the seed at 20M + 50M, with no validated gain at 50M + 200M (`docs/status.md`).
+- **The 295A demo (2026-12-04, `demo-295a-1`, 6 replies on an H100 in 77 s):** 3 seed copies, rejected. Its one new behavior was one the baseline had found in its generation 1, since requests aren't seeded (issue 13).
+
 ## Costs and risks
 
 - **GPU time,** measured in R8 (`docs/llm-serving.md`):
@@ -109,7 +120,8 @@ Steps after these need simulation: whether a candidate behaves differently from 
 
 ## Decision and next step
 
-- **Not decided yet.** GPU time doesn't count against the 27B (decided 2026-11-15); the open question is whether its candidates are better.
+- **The baseline uses the 27B (decided 2026-11-19):** it's the stronger model in the replay, and GPU time doesn't count against it (decided 2026-11-15). Whether its candidates are better than the 7B's in a campaign is still untested.
+- **The c3 plan below predates the baseline.** A model A/B would now be run against `crc2-evolve-mj1`'s settings, which already solve the A100 timeout with `-v2`.
 - **Before c3:**
   - **Behavioral novelty:** run the 27B's compiling, distinct candidates on bzip2, about 7 minutes each (about 25 CPU-hours for the 324 prompts' 215). Compare them with their parents' recorded results, to see whether its extra distinct programs are also distinct behaviors.
   - **Thinking mode:** the 27B ran with thinking off. A replay of the same 324 prompts with thinking on would show whether reasoning removes the compile slips and the seed copies. It needs a new profile with a larger `max_tokens`, on an H100. GPU time isn't the constraint.

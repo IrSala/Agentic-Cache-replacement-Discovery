@@ -39,13 +39,18 @@ overrides: {}                       # optional dotted OpenEvolve keys, applied l
 | `toy-v1` | R6: OpenEvolve's function-minimization example with its own evaluator |
 | `champsim-compile-v1` | R7: the ChampSim LLC policy, compile-only fitness |
 | `m4-dev-v1` | M4 part B: real fitness (`champsim_ipc`) on `crc2-dev-v1`, 3 candidates × 4 CPUs, about 6 min per candidate |
+| `m5-dev-v1`, `m6-dev-v1`, `m6-dev-v2` | campaign acceptance tests on `crc2-dev-v1` (M5, M6, and the fixes for issues 14–16; `docs/campaigns.md` §7) |
+| `crc2-evolve-c1` | the 48-hour pilot: LRU seed, the 7B, 24 candidates × 14 CPUs on `crc2-evolve-v1` |
+| `crc2-evolve-c2`, `crc2-evolve-c2-screen-test` | 42 candidates × 8 CPUs at the pilot's footprint; its 2-generation acceptance run with the duplicate screen on (c2 itself has not run) |
+| `crc2-evolve-mj1` | the baseline campaign: Mockingjay seed, `qwen3.6-27b-fp8-v2`, `champsim-crc2-v1`, the screen on bzip2 + soplex, 25 generations × 42 |
+| `demo-295a` | the baseline's settings for 1 generation × 6, for the 295A demo recording (`demo-295a-1`) |
 
 ## 2. The parts
 
 | Part | Where | What it holds | Today |
 |---|---|---|---|
-| Model | `configs/models/<name>.env` (shell), after the shared `configs/llm/vllm.env` | The fields below this table | `qwen2.5-coder-7b-v1`; `qwen3.6-27b-fp8-v1` (served by `llm_ping` and `llm_replay` so far, not yet by a campaign: `docs/llm-serving.md`, `docs/levers/generation/model.md`); `fake-v1` (the stand-in server, no GPU) |
-| Prompt | `configs/prompts/<name>/` | `prompt.yaml`: `description`, `requires` (`champsim_commit`, `module_name`) and `openevolve:` (`prompt.*` settings). Also `system_message.txt` and any OpenEvolve template overrides, named after OpenEvolve's templates (`full_rewrite_user.txt`, ...) | `champsim-rewrite-v1`, `toy-v1` |
+| Model | `configs/models/<name>.env` (shell), after the shared `configs/llm/vllm.env` | The fields below this table | `qwen2.5-coder-7b-v1`; `qwen3.6-27b-fp8-v1` (served by `llm_ping` and `llm_replay` so far, not yet by a campaign: `docs/llm-serving.md`, `docs/levers/generation/model.md`); `qwen3.6-27b-fp8-v2` (the same model with a 64K context and 14,336-token replies, for Mockingjay-sized programs; `crc2-evolve-mj1`'s); `fake-v1` (the stand-in server, no GPU) |
+| Prompt | `configs/prompts/<name>/` | `prompt.yaml`: `description`, `requires` (`champsim_commit`, `module_name`) and `openevolve:` (`prompt.*` settings). Also `system_message.txt` and any OpenEvolve template overrides, named after OpenEvolve's templates (`full_rewrite_user.txt`, ...) | `champsim-rewrite-v1`; `champsim-crc2-v1` (CRC-2's rules with a Mockingjay seed: 410cee6's exact hook semantics, bypass, a 48 KB state budget; `crc2-evolve-mj1`'s); `toy-v1` |
 | Search | `configs/search/<name>.yaml` | `description`, plus `openevolve:` with top-level and `database.*` settings, such as islands, population and diff vs full rewrite | `champsim-rewrite-v1`, `toy-v1` |
 | Evaluator policy | `evaluator/policies/<module>.py`, registered in `evaluator/policies/__init__.py` | the `static_check → build → run → score` stages, plus the metadata and methods listed under the table | `compile_only`, `champsim_ipc` |
 | Experiment | `configs/experiments/<id>.json` | traces, simulation length, fitness and limits (contract §2) | `smoke-*`, `crc2-*` |

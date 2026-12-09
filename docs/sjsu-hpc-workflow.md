@@ -309,6 +309,7 @@ HPC3 is a shared community cluster. SJSU publishes no rules on periodic jobs or 
 | a resubmitted job waits far longer than its first try | its `--exclude` removed the only node with free resources | exclude a node only after a hardware fault |
 | an `afternotok` handler runs after you `scancel` a job | Slurm counts a cancel as a failure | have the handler check for an intended stop before it retries |
 | a file a job just wrote is missing on coe-hpc1 | NFS caches lookups between the clusters | retry after a few seconds (section 2.4) |
+| results that depend on the compiler stop matching on some nodes mid-run | a system update changed the nodes' compiler. On 2026-11-20, 15 of the 16 c-nodes AFAR used moved from `g++` 11.5.0-14 to 11.5.0-17, and `c18` and `homacs1`–`4` didn't | record the compiler with every result and compare it before trusting a comparison; to stay on one, keep jobs on the matching nodes with `--exclude` (AFAR's issue 20 in `docs/status.md`) |
 | `apptainer pull` sits at "Creating SIF file" for hours on coe-hpc1, using no CPU | coe-hpc1's `mksquashfs` (CentOS 7 squashfs-tools 4.3) deadlocked on a large image | stop it. Then run `apptainer build --sandbox --fix-perms <dir> docker://…` on coe-hpc1, and `apptainer build x.sif <dir>` in an HPC3 `cpuqs` job (verified: about 32 min each for a 9 GB image) |
 
 ## 7. Reference implementation: AFAR_HPC
@@ -329,7 +330,7 @@ This repository applies the guide end to end. See `README.md` for details.
   - each generation is a short GPU job, then a CPU array, joined by `afterany`
   - each stage job has an `afternotok` handler, and an hourly `singleton` heartbeat backs them up
   - halts are mailed through Slurm, and CPU and GPU budgets are checked against `sacct`
-  - verified on HPC3 in October 2026 (`docs/status.md`)
+  - verified on HPC3 in October 2026, then used for a 43-hour, 25-generation campaign in November 2026 (`docs/status.md`)
 - **Verified from scratch:** a fresh clone of the GitHub repo passed `make setup` on coe-hpc1 (392 s) and its CPU and GPU jobs on HPC3 (2026-10-22). `docs/status.md` has the evidence and open issues.
 
 ## Sources

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Stage | evaluation |
-| Status | replayed on the pilot, then built and tested locally (2026-11-13). First HPC3 run, 2026-11-13: audits caught 2 false matches, caused by an indexing bug (fixed the same day, locally tested), and bzip2 didn't separate every behavior. Screening on bzip2 and soplex together, decided and built the same day, is tested locally and not yet run on HPC3 |
+| Status | replayed on the pilot, then built and tested locally (2026-11-13). First HPC3 run, 2026-11-13: audits caught 2 false matches, caused by an indexing bug (fixed the same day, locally tested), and bzip2 didn't separate every behavior. Screening on bzip2 and soplex together, decided and built the same day, first ran on HPC3 in the baseline campaign `crc2-evolve-mj1` (2026-11-19 to 2026-11-21): 290 of 624 evaluations screened, 1 false match in 30 audits, 0.005% off in fitness |
 | Switch | `evaluator.duplicate_screen` in a run spec, off by default |
 | Class | result-identical if the screening trace tells behaviors apart |
 
@@ -175,6 +175,32 @@ c2's spec for 2 generations: 42 candidates × 8 CPUs, screening on bzip2, with e
   - the replay on two traces drops a wrong match and times the match by the longer trace
 - **The run-spec self-test** rejects a repeated trace, an empty list, and a listed trace that isn't in the manifest.
 
+### 2026-11-21: the first run on bzip2 and soplex (`crc2-evolve-mj1`)
+
+The baseline campaign ran with `trace: [bzip2_183B, soplex_66B]` and `audit_every: 10`: 25 generations, 624 evaluation tasks at 8 CPUs.
+
+| | `crc2-evolve-mj1` |
+|---|---|
+| Evaluations screened as duplicates | 290 of 624 |
+| Audits of matches | 30 |
+| False matches | 1, in generation 4 |
+| Held CPU-hours, evaluation tasks | 2,447.0 (86% simulating) |
+
+**The false match:** `38155b1e6244c19f` matched `041c5a4fd8196bdc` on both screening traces, but its audit differed on `gcc_13B` and `leslie3d_1116B`, by at most 0.066% in cycles. Its fitness was 1.117992 against the behavior's 1.118045 (0.005% lower). Its key became ambiguous, so nothing else matched it.
+
+**The replay** (`make campaign-screen C=crc2-evolve-mj1 TRACE=bzip2_183B,soplex_66B`) agrees: 332 of the 624 new candidates match an earlier generation's behavior, with the same single wrong match. It frees 791 of 3,094 modeled held CPU-hours at 8 CPUs and skips 1,301 of 2,470 simulation CPU-hours. A screened candidate's other traces never ran, so the replay counts it as its match; only audits check those.
+
+**Single traces on this campaign:**
+
+| Screening trace | Matches | Wrong | Largest gap in a wrong match |
+|---|---|---|---|
+| soplex_66B | 332 | 1 | 0.066% |
+| leslie3d_1116B, gcc_13B | 220 | 3 | one failed on another trace |
+| bzip2_183B | 80 | 15 | 2.493% |
+| libquantum_1210B | 104 | 19 | 34.575% |
+
+Here soplex does the work: alone, it makes the same single wrong match as the pair. bzip2 alone, the pilot's clean trace, would have made 15. So a trace that is clean on one campaign can be poor on the next, and the pair held up because soplex did.
+
 ## Costs and risks
 
 - **Compute:**
@@ -194,9 +220,8 @@ c2's spec for 2 generations: 42 candidates × 8 CPUs, screening on bzip2, with e
 - **Class:** result-identical if the screening trace separates behaviors. So it gets a run-spec switch, off by default (`../README.md`).
 - **First HPC3 run (2026-11-13):** the audits did their job, catching both false matches. The run found a bug, now fixed, and one trace wasn't enough.
 - **Decided (2026-11-13): screen on bzip2 and soplex together,** trading 43% of the freed CPU-hours for a margin. Each trace separated every behavior in one campaign. A campaign that turns the screen on uses `trace: [bzip2_183B, soplex_66B]`.
-- **Still open:**
-  - which campaign runs it first on HPC3
-  - whether to re-choose the traces from each campaign's replay. `make campaign-screen` after every campaign shows whether the pair is still clean.
+- **First paired run (2026-11-21):** the baseline campaign `crc2-evolve-mj1` screened 290 of 624 evaluations, with one false match in 30 audits, 0.005% off in fitness.
+- **Still open:** whether to re-choose the traces from each campaign's replay. `make campaign-screen` after every campaign shows whether the pair is still clean. On the baseline, bzip2 alone would have made 15 wrong matches, so a single trace chosen from one campaign isn't safe on the next.
 
 ## Sources
 

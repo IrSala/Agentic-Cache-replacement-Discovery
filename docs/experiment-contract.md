@@ -1,6 +1,11 @@
 # Experiment contract (v0)
 
-**Status: agreed; partly implemented.** This records the BUILD_PLAN Phase 0 decisions so later phases build against one definition. §1's seed and static checks, plus a compile-only check, exist since R7 (`seeds/evolved_repl.h`, `evaluator/compile_check.py`, `docs/champsim-evaluator.md`). The real build and simulation arrive in Phase 3, and the controller in Phase 4.
+**Status: agreed; implemented (checked 2026-12-09).** This records the BUILD_PLAN Phase 0 decisions so later phases build against one definition. How they were implemented:
+- **§1, the candidate format, static checks and compile-only check:** since R7 (`seeds/evolved_repl.h`, `evaluator/compile_check.py`, `docs/champsim-evaluator.md`).
+- **The real build, simulation, records and fitness:** since M2 (`champsim_ipc`).
+- **The controller's handling of failures:** since M5–M6 (`docs/campaigns.md`).
+
+Later additions are marked where they appear: the duplicate screen (§3) and the compiler check (§4).
 
 Scope: evolve the **LLC replacement policy** of ChampSim at the pinned commit. Everything else stays fixed: `configs/champsim/baseline.json`, which is ChampSim's default single-core config with no prefetchers.
 
@@ -18,7 +23,7 @@ Scope: evolve the **LLC replacement policy** of ChampSim at the pinned commit. E
   - The module's class name must equal its directory name.
 - How it is built: the evaluator places the file at `<workspace>/repl/evolved_repl/evolved_repl.h` and runs `config.sh --replacement-dir <workspace>/repl` with `LLC.replacement = "evolved_repl"`. This is ChampSim's standard out-of-tree module mechanism, with no source edits.
 - A candidate's identity is the sha256 of its file. Candidate files are immutable once written.
-- The seed is an exact port of stock `lru`, so its fitness must be exactly 1.0.
+- The default seed, `seeds/evolved_repl.h`, is an exact port of stock `lru`, so its fitness must be exactly 1.0. A run spec may name another seed (`seed:`) if it keeps this seed frame, the text outside the EVOLVE-BLOCK, since static checks compare candidates with `seeds/evolved_repl.h`'s frame. `seeds/mockingjay.h` (Mockingjay, the baseline campaign's seed since 2026-11-19) does.
 - Static checks reject a candidate as `invalid_candidate` when:
   - it exceeds the size limit
   - an EVOLVE-BLOCK marker is missing, or there is more than one block
@@ -50,6 +55,13 @@ There is one hand-written JSON file per experiment, `configs/experiments/<experi
 Calibration then picks the shortest run length that ranks the built-in policies like the reference does. It writes two manifests:
 - `crc2-evolve-v1`, for evolution: 14 admitted traces at 20M + 50M (2026-10-25). This is the rule's flagged fallback, so it's a screening score.
 - `crc2-validate-v1`, at the reference length: the same 14 at 50M + 200M, where top candidates are confirmed
+
+Three more manifests use the same pinned traces:
+- `crc2-dev-v1`: 4 traces at 10M + 10M, for testing the pipeline
+- `crc2-long3-v1`: 3 traces at 50M + 200M, for the false-merge check
+- `crc2-final-v1`: all 19 traces at CRC-2's 200M + 1B, for final numbers beside published ones
+
+**What warmup means here.** ChampSim 410cee6 runs `warmup_instructions` without timing: zero cache and DRAM latencies, and no register dependencies. Caches, predictors and the replacement policy's state are trained, and statistics are reset when the simulated phase starts. Both phases read one continuous trace stream, so the scored region is the `simulation_instructions` that follow warmup. Measured costs, and what a different split would change, are in `docs/trace-calibration.md` §4 ("Warmup cost") and `docs/future-work.md`, idea 2.
 
 Records of a single-trace array task (`evaluate_candidate --trace`) carry the full manifest's sha256.
 
@@ -87,7 +99,7 @@ combined_score = geometric_mean(speedup_t)   if every trace completed   (1.0 = L
 ```
 
 - `combined_score` is the only fitness key OpenEvolve sees. Fitness functions are named and versioned in `evaluator/fitness.py`, and the manifest picks one.
-- A candidate's score is compared only with a baseline from the same ChampSim commit and compiler; otherwise it's `infra_error`.
+- A candidate's score is compared only with a baseline from the same ChampSim commit and compiler; otherwise it's `infra_error`. The compiler is identified by the strings in the binary's ELF `.comment` section, so a system update that rebuilds the C runtime's startup files counts as a new compiler (issue 20 in `docs/status.md`).
 - A missing baseline, a missing record or any `infra_error` raises an error instead of producing a score.
 - ChampSim is deterministic for a fixed binary, config and trace, so each pair runs once.
 
