@@ -267,12 +267,14 @@ scripts/                        llm_fetch.sh, traces_fetch_crc2.py, llm_ping.py,
 examples/function_minimization/ OpenEvolve's own example (v0.4.0), used to test OpenEvolve itself
 docs/status.md                  what works, the evidence, open issues and next steps
 docs/roadmap.md                 the plan to an autonomous, multi-node research system (M0–M7)
-docs/future-work.md             ideas after the baseline campaign, not yet planned
+docs/future-work.md             ideas after the baseline campaign, not yet planned: the catalog and the order
+docs/future-work-details.md     each of those ideas in full, and the evidence behind them
 docs/sjsu-hpc-workflow.md       how to develop on SJSU HPC (for new users and coding agents)
 docs/llm-serving.md             LLM serving on HPC3: GPU facts, pinned assets, R5–R6 and R8 results
 docs/champsim-evaluator.md      how candidates are checked and compiled, and R7 results
 docs/experiment-contract.md     candidate format, manifest, result schema, fitness, failure policy (v0)
 docs/trace-calibration.md       M3: the CRC-2 trace suite, the calibration rules and their results
+docs/layout-study.md            E3: how far page placement alone moves IPC and speedup (prepared, not run)
 docs/run-specs.md               M4: run specs, the swappable parts, and how to add one
 docs/campaigns.md               M5–M6: staged campaigns (GPU generates, CPU arrays evaluate), their state, failure handling, watchdog,
                                 limits, cost and behavioral diversity

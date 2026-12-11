@@ -45,6 +45,14 @@ def _tail(text, chars=SUMMARY_CHARS):
     return text if len(text) <= chars else "…" + text[-chars:]
 
 
+def base_config(manifest):
+    """The manifest's ChampSim configuration (configs/champsim/baseline.json for every scoring manifest)."""
+    try:
+        return cb.manifest_base_config(manifest)
+    except FileNotFoundError as e:
+        raise InfraError(str(e)) from None
+
+
 def run_order(traces, baselines):
     """Traces longest first, by their LRU baseline's run time, so ctx.jobs workers pack them as
     LPT scheduling does: a candidate on fewer CPUs than traces still takes about as long as its
@@ -71,7 +79,7 @@ class ChampsimIPC(Policy):
         missing = ctx.manifest.check_traces()
         if missing:
             raise InfraError("; ".join(missing))
-        prebuilt.ensure(ctx.cxx, ctx.jobs)
+        prebuilt.ensure(ctx.cxx, ctx.jobs, base_config=base_config(ctx.manifest))
 
     # --- stages -------------------------------------------------------------
 
@@ -92,7 +100,7 @@ class ChampsimIPC(Policy):
                 return check
 
         ws = ctx.workspace
-        base = prebuilt.ensure(ctx.cxx, ctx.jobs)
+        base = prebuilt.ensure(ctx.cxx, ctx.jobs, base_config=base_config(ctx.manifest))
         if base is not None:
             tree = cb.copy_tree(base, ws / "tree")
             details["tree"] = f"prebuilt {base.parent.name}"
@@ -105,7 +113,8 @@ class ChampsimIPC(Policy):
             repl_dir = ws / "repl"
             (repl_dir / "evolved_repl").mkdir(parents=True)
             (repl_dir / "evolved_repl" / "evolved_repl.h").write_text(candidate.code)
-        cfg = cb.configure(tree, cb.candidate_config(module), ws / "bin", replacement_dir=repl_dir)
+        cfg = cb.configure(tree, cb.candidate_config(module, base_config=base_config(ctx.manifest)), ws / "bin",
+                           replacement_dir=repl_dir)
         if not cfg.ok:
             raise InfraError(f"config.sh failed:\n{_tail(cfg.log)}")
         self._config_path = tree / "afar_config.json"
@@ -125,7 +134,7 @@ class ChampsimIPC(Policy):
         """Every trace, longest first; the records come back in the manifest's order, so the
         outcome (including which failure is reported first) doesn't depend on the order run.
         With a screen, its traces start first, longest first, and a match stops the rest (see score)."""
-        env = results.environment(build.binary, cb.BASE_CONFIG, self._config_path)
+        env = results.environment(build.binary, base_config(ctx.manifest), self._config_path)
         traces = ctx.manifest["traces"]
         ordered = run_order(traces, ctx.baselines)
         self._screen, cancel = None, None
@@ -227,7 +236,8 @@ class ChampsimIPC(Policy):
     def fail(self, status, reason, candidate, ctx, build=None):
         """An early failure: one record per trace with this status (contract §3)."""
         summary = reason + (f"\n{_tail(build.output)}" if build and build.output.strip() else "")
-        env = results.environment(None, cb.BASE_CONFIG, cb.BASE_CONFIG, cxx_version=compiler_version(ctx.cxx))
+        base = base_config(ctx.manifest)
+        env = results.environment(None, base, base, cxx_version=compiler_version(ctx.cxx))
         now = results.now()
         records = [self._write(ctx, results.make_record(
             manifest=ctx.manifest, candidate_id=candidate.candidate_id, candidate_sha256=candidate.sha256,

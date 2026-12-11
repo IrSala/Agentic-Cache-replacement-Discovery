@@ -39,7 +39,7 @@ There is one hand-written JSON file per experiment, `configs/experiments/<experi
 | key | content |
 |---|---|
 | `contract_version`, `experiment_id`, `purpose` | identification |
-| `champsim` | `repo`, `commit`, `base_config`, `target_cache: "LLC"`, `module_name: "evolved_repl"` |
+| `champsim` | `repo`, `commit`, `base_config`, `target_cache: "LLC"`, `module_name: "evolved_repl"`. `base_config` is the ChampSim configuration the build uses (since 2026-12-11; builds used `configs/champsim/baseline.json` regardless before). Every scoring manifest names `configs/champsim/baseline.json`; a diagnostic manifest may name a variant, as the layout study's do (`docs/layout-study.md`) |
 | `simulation` | `warmup_instructions`, `simulation_instructions` |
 | `baseline` | `policy: "lru"` |
 | `traces` | list of `{id, path, sha256}`; traces live outside the repo, and `path` is relative to `$AFAR_ASSETS` (for example `traces/602.gcc_s-1850B.champsimtrace.xz`), so one manifest works for every user |
@@ -61,7 +61,7 @@ Three more manifests use the same pinned traces:
 - `crc2-long3-v1`: 3 traces at 50M + 200M, for the false-merge check
 - `crc2-final-v1`: all 19 traces at CRC-2's 200M + 1B, for final numbers beside published ones
 
-**What warmup means here.** ChampSim 410cee6 runs `warmup_instructions` without timing: zero cache and DRAM latencies, and no register dependencies. Caches, predictors and the replacement policy's state are trained, and statistics are reset when the simulated phase starts. Both phases read one continuous trace stream, so the scored region is the `simulation_instructions` that follow warmup. Measured costs, and what a different split would change, are in `docs/trace-calibration.md` §4 ("Warmup cost") and `docs/future-work.md`, idea 2.
+**What warmup means here.** ChampSim 410cee6 runs `warmup_instructions` without timing: zero cache and DRAM latencies, and no register dependencies. Caches, predictors and the replacement policy's state are trained, and statistics are reset when the simulated phase starts. Both phases read one continuous trace stream, so the scored region is the `simulation_instructions` that follow warmup. Measured costs, and what a different split would change, are in `docs/trace-calibration.md` §5. Pages get physical addresses in the order they're first translated, which warmup's timing changes, so results can depend on where warmup ends (§5 there; `docs/future-work.md`, E3).
 
 Records of a single-trace array task (`evaluate_candidate --trace`) carry the full manifest's sha256.
 

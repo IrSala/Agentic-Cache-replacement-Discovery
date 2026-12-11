@@ -361,7 +361,7 @@ A checkpoint can hold fewer programs than were added. When a program takes over 
    - **Do it** if the tail is at least 20% of a generation's wall time; it was a median of about 25% in the pilot.
    - **Watch:** asynchronous search favors candidates that evaluate faster (evaluation-time bias). Here those are mostly candidates with fewer cycles, so the bias runs with the fitness.
 3. **A GPU that stays on**, as a pilot-job service with a work queue: only if LLM work would keep it at least 25% busy, for example with a larger model, several samples per candidate or an LLM critic. **With the 27B, the baseline's generation jobs held a GPU 27% of its active wall time.** Most of that was on A100s, where only 2–3 Mockingjay-length requests fit in the KV cache at once (`configs/models/qwen3.6-27b-fp8-v2.env`), so this is now worth a measurement of its own. In the pilot it was about 1%, which reflected the model then used the simplest way: Qwen2.5-Coder-7B (7.6B parameters), one reply of about 1,100 tokens per candidate, with no reasoning and no second try. A larger model (a 32B one does about 4× the work per token and needs an 80 GB H100) or LLM coding practices would raise it: a compile-and-repair loop for rewrites that don't build, best-of-n replies, reasoning before code, or a fast and a strong model together, as AlphaEvolve does. In the pilot, 40% of the 240 rewrites added nothing new (28 copies of their parent, 30 duplicates, 37 that failed to build or run). Each practice is a search lever, to be compared by results per GPU-hour; self-repair often gains less once its cost is counted. Several centers cancel jobs that leave a GPU idle for 1–2 hours (UF, Yale, Princeton).
-4. **Not planned:** cascade or multi-fidelity evaluation, which changes the fitness, so it's a research lever (now written up in `docs/future-work.md`, idea 1, after the baseline's gain didn't hold at 50M + 200M); and the `nsfq*` H100s, which are a policy question (`docs/sjsu-hpc-workflow.md` §2.3).
+4. **Not planned:** cascade or multi-fidelity evaluation, which changes the fitness, so it's a research lever (now written up in `docs/future-work.md`, E5, after the baseline's gain didn't hold at 50M + 200M); and the `nsfq*` H100s, which are a policy question (`docs/sjsu-hpc-workflow.md` §2.3).
 
 **Sources:**
 - [Princeton's jobstats](https://github.com/PrincetonUniversity/jobstats/)
@@ -472,7 +472,7 @@ Novel replies were more common than in the pilot (64% against 40%), and improvin
 - **What papers use to compare LLC policies:** speedup, hit rate or MPKI per workload; the share of the gap to Belady's optimal policy closed (EVA); or agreement with optimal decisions (Hawkeye, Glider, Parrot, LRB).
 - **No standard compares two policies' behavior directly.** One thesis reports hit-set overlap (IoU 0.97 for PRRIP vs RRIP).
 - **LLM-driven LLC search** measures diversity in code (CacheFit) or not at all (CacheForge).
-- The finer measures need a replay of LLC access streams, not yet built. What it could report beyond hits and misses, and an LLM-labeling alternative, are in `docs/future-work.md`, ideas 4 and 5.
+- The finer measures need a replay of LLC access streams, not yet built. What it could report beyond hits and misses, and an LLM-labeling alternative, are in `docs/future-work.md`, M2, M3 and S2.
 
 The sources are in `research_notes/` (`LLC policy and evolutionary search metrics/` and `Policy comparison beyond IPC/`).
 
