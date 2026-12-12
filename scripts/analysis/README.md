@@ -42,11 +42,12 @@ These scripts produced numbers quoted in the docs. They're kept so those numbers
 |---|---|
 | `layout_extra.py` | the study's cost and wall time, and LLC MPKI spread beside IPC spread |
 
-## Placement seeds and ranking (2026-12-11; `docs/score-noise.md` result 6)
+## Placement seeds, ranking and the longer run (2026-12-11 and 12; `docs/score-noise.md` results 6 and 7)
 
 | Script | What it reports |
 |---|---|
 | `seed_ranks.py` | whether each ranking version, scored under one placement seed, orders the four step-2 candidates as the other three seeds do; and their per-trace gains under every seed |
+| `validation_segments.py` | where in a 50M + 200M run the seven mj1 candidates tested there gain on Mockingjay: by 50M segment, cumulatively and per trace |
 
 ## Load misses (2026-12-11; `docs/score-noise.md`)
 

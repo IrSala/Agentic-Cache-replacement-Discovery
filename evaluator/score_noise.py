@@ -30,7 +30,8 @@ c1e19ac19bf9b4fa) showed at the search length, and against Mockingjay at 50M + 2
 
 The errors above are on speedup over LRU. Selection compares a candidate with its parent, and part
 of each error is shared between them. So the report ends with the one direct measure of that
-difference: for mj1's five finalists (job 164531), each one's per-trace gain over Mockingjay at the
+difference: for the mj1 candidates run at both lengths (the five finalists of job 164531, and the
+two broad behaviors of job 185505), each one's per-trace gain over Mockingjay at the
 search length minus its gain at 50M + 200M (finalists, in log points).
 
 Once mj1 candidates have run under placement seeds 2-4 (directories named by candidate id in
@@ -60,6 +61,7 @@ FIXED_MJ = "378e4f2e6345ad14"         # ports/mockingjay/mockingjay-fixed.h: the
 G15 = "c1e19ac19bf9b4fa"              # mj1's best candidate (docs/status.md)
 FINALISTS = {"c1e19ac19bf9b4fa": "g15", "3e5c1fc917a5834e": "g7", "e3493cf62daf2240": "g19",
              "1d815feb0b1bfa74": "g11", "7655679b27cfd375": "g24"}   # job 164531, at 50M + 200M
+VALIDATED = {**FINALISTS, "3705d43bf4e28d28": "3705d43b", "041c5a4fd8196bdc": "041c5a4f"}   # and job 185505
 EVAL = "evaluations/crc2-evolve-v1/champsim_ipc"
 
 
@@ -189,7 +191,7 @@ def analyze(table, traces=TRACES, policies=POLICIES):
     pairs = {k: statistics.mean([per[t]["pairs"][k] for t in traces if per[t]["pairs"][k] is not None])
              for k in per[traces[0]]["pairs"]}
     finalists = {}
-    for cid, name in FINALISTS.items():
+    for cid, name in VALIDATED.items():
         rows = {}
         for t in traces:
             short = lp(ipc_of(table, f"{EVAL}/{cid}", t), ipc_of(table, f"{EVAL}/{SEED_MJ}", t))
@@ -290,8 +292,8 @@ def report(out):
         print(f"  {k:22s} {v:5.2f}   (each against LRU: {own[p]:.2f}, {own[q]:.2f})")
     if out["finalists"]:
         names = list(out["finalists"])
-        print("\nmj1's finalists against Mockingjay, log points: gain at the search length minus gain at 50M + 200M")
-        print(f"  {'trace':17s} " + " ".join(f"{n:>7s}" for n in names))
+        print("\nmj1 candidates against Mockingjay, log points: gain at the search length minus gain at 50M + 200M")
+        print(f"  {'trace':17s} " + " ".join(f"{n[:7]:>7s}" for n in names))
         for t in per:
             print(f"  {t:17s} " + " ".join(fmt(out['finalists'][n]['traces'][t]['change']) for n in names))
         print(f"  {'mean |.|':17s} " + " ".join(fmt(out['finalists'][n]['mean_abs_change'], sign=False) for n in names))

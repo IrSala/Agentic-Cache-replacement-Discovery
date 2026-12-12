@@ -217,7 +217,11 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
 
 **Before it: the layout study (E3), now done.** It found that placement moves Mockingjay's per-trace speedup by up to about 6%, and its suite speedup by about 1 point. So Mockingjay-like candidates need several placement seeds at both lengths, with LRU under the same seeds; otherwise the agreement measures placement as much as the score. At the search length, one seed leaves ±0.18 on a candidate's gain over Mockingjay and four leave ±0.09 (`docs/score-noise.md`, result 6). The noise at 50M + 200M isn't measured.
 
-**Candidates to include:** `3705d43b` and `041c5a4f`, which gained over Mockingjay under all four seeds, and g15, whose gain didn't survive seeds 2–4.
+**What seven candidates already show** (`docs/score-noise.md`, result 7). mj1's five finalists, `3705d43b` and `041c5a4f` have run at 50M + 200M, all under seed 1.
+- **All seven gain over Mockingjay in the first 50M simulated instructions and lose in every 50M after that.**
+- **So the question to lead with** is which window predicts the whole run's gain. Each candidate's heartbeats give every 50M + N prefix and every later window, at no extra cost.
+- **They're three distinct behaviors,** all near or above the seed at the search length, which is too few and too alike to choose a window. About 10 more distinct behaviors, some below the seed, would cost about 160 CPU-hours (15–17 each) and come before the full 30.
+- **If a later window predicts best,** check it with real short runs. ChampSim's fast warmup doesn't leave the same state as detailed simulation (E2), so 100M + 50M isn't the same as simulated instructions 50M–100M of a 50M + 200M run.
 
 **What it decides:** whether E4 or E5 is needed, and which traces E6 would lengthen. It belongs before any large lever comparison.
 
@@ -386,6 +390,7 @@ ChampSim places pages by timing, so placement was the suspect. It hands each new
 - **The behaviors they prefer** gain a little on 5–7 traces.
 - **Two versions don't work as built.** Weighting traces by placement precision, and the median, favor behaviors that lose on average.
 - **Under other placement seeds** (`docs/score-noise.md`, result 6), the top behaviors under "drop best" and "traces up" kept gains over Mockingjay, the top one under "losses x2" didn't, and today's top one, g15, lost its gain.
+- **At 50M + 200M** (result 7), neither of the two gains held. "Drop best" under seed 1 had put both candidates at about zero (+0.004 and −0.023), so it would have claimed no gain.
 - **What's left:** judging the versions on E1's agreement data, and the A/B campaign.
 
 **Why:** a geomean over 14 traces lets one trace's effect decide selection. mj1's whole gain sat on cactusADM (§4).

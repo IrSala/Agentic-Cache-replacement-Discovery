@@ -1,13 +1,14 @@
 # Score noise: how far to trust the search score
 
-**Status:** steps 1 and 2 of the measurement plan, both done 2026-12-11. Step 1 used stored runs only. Step 2 ran four mj1 candidates under three more placement seeds (45 CPU-hours; result 6). No score or record changed.
+**Status:** steps 1 and 2 of the measurement plan are done (2026-12-11 and 12). Step 1 used stored runs only. Step 2 ran four mj1 candidates under three more placement seeds (45 CPU-hours; result 6), then the two that held up at 50M + 200M (30 CPU-hours; result 7). No score or record changed.
 
 **In short:**
 - **The search score's error is many times the gains it's asked to rank.** Mockingjay's per-trace speedup over LRU at the search length is off by 3.8 log points on average from the whole trace. Its history moves it by 3.9 points, and placement by 1.5. mj1's best candidate (g15) moved by under 0.6 points on 12 of the 14 traces.
 - **Much of that error is shared by a candidate and its parent, but not enough.** Against Mockingjay, the five finalists' per-trace gains moved by 0.4 points on average between the search and validation lengths. Mockingjay's own speedup moved by 2.7. But 0.4 per trace still adds up to about 0.2 for the suite, more than the +0.16% they found, and on cactusADM it's 2.4 points.
 - **Placement luck doesn't cancel between the built-in policies.** Under the same seed, two built-ins differ by as much as each differs from LRU.
 - **Between Mockingjay and its variants, most of it does, but not enough.** One seed moves Mockingjay's suite speedup over LRU by 0.39 points (SD), and a candidate's gain over Mockingjay by 0.09. That's still ±0.18 on one seed, as large as mj1's +0.16.
-- **mj1's gain doesn't survive other seeds.** g15 gained +0.16 under seed 1, the seed mj1 searched under. Under seeds 2–4 it gained +0.12, −0.07 and −0.10, an average of −0.02. Two other mj1 behaviors with smaller, broader gains beat Mockingjay under all four seeds, by +0.07 and +0.15 on average over seeds 2–4. They haven't been run at 50M + 200M.
+- **mj1's gain doesn't survive other seeds.** g15 gained +0.16 under seed 1, the seed mj1 searched under. Under seeds 2–4 it gained +0.12, −0.07 and −0.10, an average of −0.02. Two other mj1 behaviors with smaller, broader gains beat Mockingjay under all four seeds, by +0.07 and +0.15 on average over seeds 2–4.
+- **Those two don't hold on a longer run either.** At 50M + 200M they score −0.13 and −0.25 against Mockingjay. All seven mj1 candidates run at that length gain in the first 50M simulated instructions, near the search's window, and lose in every 50M after it. So mj1 has no validated gain, and the window is the score's main limit, ahead of placement.
 - **A fitness that one trace can't carry would have declined mj1's gain.** If each behavior's best trace is dropped, one of 192 behaviors stays above the seed, by +0.004 points, and the finalists fall to −0.07 to −0.08, the side they landed on at 50M + 200M.
 - **Load misses explain IPC where demand MPKI doesn't.** The records add LLC load and RFO misses together, but stores rarely stall the core. Load misses alone explain gcc's IPC differences across mj1's behaviors with R² 0.74 against 0.40, and milc's with 0.57 against 0.26. They also track the layout effect on cactusADM. Across the four seeds, Mockingjay's IPC follows its load misses in reverse order, while its demand MPKI barely moves.
 
@@ -39,7 +40,7 @@ Three evaluator modules, standard library only, each with a self-test in `make e
   - Branch mispredictions.
   - Instructions and cycles at the end of warmup and at each heartbeat after it.
   - Wall time for warmup and for simulation.
-- **What's in it:** 8,480 rows (8,312 before step 2), covering every baseline, calibration and evaluation directory under `$AFAR_RESULTS`.
+- **What's in it:** 8,508 rows (8,312 before step 2), covering every baseline, calibration and evaluation directory under `$AFAR_RESULTS`.
 - **Checks:**
   - Each row's IPC matches its record.
   - Its last timeline point matches the raw file's instructions and cycles.
@@ -139,7 +140,7 @@ The errors in section 1 are on speedup over LRU. Selection compares a candidate 
 | Suite, 50M + 200M | −0.048 | −0.049 | −0.037 | −0.049 | −0.039 |
 
 **Reading it:**
-- **Most of the window error cancels.** Between the two lengths the difference moves by 0.4 points per trace on average. Mockingjay's own speedup over LRU moves by 2.7 points between the same two lengths.
+- **Most of the window error cancels.** Between the two lengths the difference moves by 0.4 points per trace on average. Mockingjay's own speedup over LRU moves by 2.7 points between the same two lengths. Two more candidates, run later, moved by 0.50 and 0.27 (section 7).
 - **What's left is still larger than the gains,** and it concentrates where Mockingjay is least trained. cactusADM alone moves by 2.4 points, and the suite by about 0.2, more than the +0.16 found.
 - **The five finalists move together,** trace by trace. They change Mockingjay in nearly the same way (`docs/status.md`), so they're one data point, not five.
 - **`run_stats --compare` shows where g15's cactusADM gain lives.**
@@ -195,7 +196,7 @@ The finalists under each version:
   - Dropping each behavior's best trace, or counting losses twice, puts every finalist below the seed. That's the side all five landed on at 50M + 200M.
   - Both also say mj1 found no behavior clearly above its seed: the best is +0.004 and +0.017 points.
 - **The top of the ranking is where the versions differ.** Overall they agree with today's ranking (τ 0.92–0.97 for drop best, trimmed and losses x2).
-- **The behaviors they prefer are broad:** small gains on 5–7 traces, not one large one. Step 2 ran three of them under other seeds, and two kept their gains (section 6). Whether those survive a longer run is unknown.
+- **The behaviors they prefer are broad:** small gains on 5–7 traces, not one large one. Step 2 ran three of them under other seeds, and two kept their gains (section 6). Neither held at 50M + 200M (section 7).
 - **Two versions don't work as built:**
   - **Weighting by 1/s²** lets the three quietest traces decide: its favorites lose 0.3–1.5 points on average.
   - **The median** favors a behavior that loses 0.38 on average.
@@ -285,7 +286,7 @@ So the three broad candidates are variants of one idea, and none of them changes
 - **Two of the broad candidates gained under every seed:** `3705d43b` and `041c5a4f`.
   - Their gains on cactusADM (+0.57 to +0.97) and mcf (+0.11 to +0.89) hold under all four seeds.
   - `3705d43b`'s also leans on sphinx3 under seeds 2 and 3. Without sphinx3, its mean over seeds 2–4 is +0.090, not +0.147.
-  - This is promising, not established. It's three unbiased seeds at the search length: +0.147 ± 0.039 and +0.070 ± 0.028 (standard errors). The window and history errors of sections 1 and 2 still apply.
+  - At the search length, that rests on three unbiased seeds: +0.147 ± 0.039 and +0.070 ± 0.028 (standard errors). Neither gain held at 50M + 200M (section 7).
 - **Seed 1's fitness ranked the four in exactly the opposite order** to their means over seeds 2–4 (Kendall τ −1). Each of seeds 2–4 agrees better with the other three seeds' means (τ +0.67).
 - **"Traces up" and the median under seed 1 got the order right,** "drop best" and "trimmed" partly (τ +0.33), and "losses x2" mostly wrong (−0.67). With four candidates, chosen because these versions liked them, that's a hint and not a test (`scripts/analysis/seed_ranks.py`).
 
@@ -309,12 +310,56 @@ So the three broad candidates are variants of one idea, and none of them changes
 sbatch --array=0-55%13 --time=01:30:00 --export=ALL,MANIFEST=crc2-layout-s2-v1 slurm/calibrate_array.sbatch
 ```
 
+### 7. The two broad candidates at 50M + 200M
+
+`3705d43b` and `041c5a4f` gained over Mockingjay under all four placement seeds at the search length (section 6). This run asks whether those gains hold on a longer run. It used placement seed 1, as the finalists' did.
+
+**Neither gain holds.** Suite gain over Mockingjay, log points:
+
+| Candidate | 20M + 50M, seed 1 | 20M + 50M, mean of seeds 2–4 | 50M + 200M, seed 1 | The same without sphinx3 |
+|---|---|---|---|---|
+| g15 | +0.159 | −0.019 | **−0.048** | −0.025 |
+| `041c5a4f` | +0.054 | +0.070 | **−0.127** | −0.030 |
+| `3705d43b` | +0.027 | +0.147 | **−0.254** | +0.012 |
+
+**Where in the run the gain sits.** The same runs, by 50M simulated instructions after the 50M warmup (suite, log points):
+
+| Candidate | First 50M | Second | Third | Fourth |
+|---|---|---|---|---|
+| g15 | +0.12 | −0.06 | −0.09 | −0.17 |
+| g7 | +0.11 | −0.06 | −0.09 | −0.18 |
+| g19 | +0.10 | −0.04 | −0.03 | −0.19 |
+| g11 | +0.09 | −0.06 | −0.08 | −0.17 |
+| g24 | +0.12 | −0.05 | −0.07 | −0.17 |
+| `041c5a4f` | +0.09 | −0.14 | −0.20 | −0.23 |
+| `3705d43b` | +0.07 | −0.32 | −0.40 | −0.30 |
+| `041c5a4f` without sphinx3 | +0.13 | −0.09 | −0.09 | −0.07 |
+| `3705d43b` without sphinx3 | +0.14 | −0.03 | −0.07 | −0.01 |
+
+**Reading it:**
+- **All seven candidates have the same shape.** Each gains in the first 50M simulated instructions and loses in every 50M after that. Five are near-copies, so that's three independent cases, not seven.
+- **The first 50M is close to what the search scored.** The search simulates trace instructions 20M–70M. The first 50M here is 50M–100M.
+- **cactusADM shows it most.** Over its first 50M, g15 gains +2.38, `041c5a4f` +1.40 and `3705d43b` +1.15. After 100M simulated, g15 gains about nothing and the other two lose 0.5–0.7.
+- **Two explanations fit, and this run can't separate them:**
+  - **The search fits its window:** the changes suit those trace instructions and no others.
+  - **The changes help while Mockingjay is still learning,** and cost a little once it has learned.
+- **sphinx3 carries the two broad candidates' losses.** `3705d43b` loses 3.71 points there and `041c5a4f` loses 1.39. Both send more load misses to memory (3.33 and 3.25 per 1,000 instructions, against Mockingjay's 3.18).
+  - This may be partly layout luck. `3705d43b` gained about 1.5 on sphinx3 under seeds 2 and 3, and lost 0.3–0.4 under seeds 1 and 4. Only seed 1 ran at this length.
+  - It doesn't change the answer. Without sphinx3, the three candidates land within 0.03 of Mockingjay.
+- **More placement seeds at the search length didn't predict this.** Seeds 2–4 put `3705d43b` first of the three, and it came last here. They removed one error and left the window's.
+- **"Drop best" under seed 1 was right about all three.** It put g15 at −0.072, `3705d43b` at −0.023 and `041c5a4f` at +0.004: no clear gain anywhere.
+
+So mj1 has no validated gain, and the window is now the score's main limit. A window later in the run would have had the sign right: each of the last three segments puts all seven candidates below Mockingjay. Those segments are part of the run they're checked against, so this is a lead for E1 to test, not a result.
+
+**The run:** job 185505 (commit `f48b417`), 28 one-CPU tasks on `crc2-validate-v1`, 21:44–00:52 PST on 2026-12-11 and 12. All 28 completed. They used 30 CPU-hours (`3705d43b` 15.6, `041c5a4f` 14.7), and the longest task took 3.1 hours. `scripts/analysis/validation_segments.py` prints every number in this section.
+
 ## What this changes
 
 - **The score's resolution, not its average error, is the number to improve.**
   - Today's score can't separate Mockingjay-like candidates whose suite scores differ by less than about 0.2 points. The window error on the difference accounts for that much, and one seed's placement luck for about as much again.
   - On cactusADM it can't separate differences below about 2.4 points.
-- **Contenders need several placement seeds.** Any candidate near or above the best should be rescored under three more seeds, with Mockingjay under the same ones, before it's selected or reported as a gain. That costs about 11 CPU-hours per contender.
+- **The window comes first.** Placement seeds made the search-length score steadier, but not right: the candidate they ranked highest lost the most at 50M + 200M. A score that sees only the early run rewards changes that help early. E1 should find which window predicts the longer run, before any campaign spends CPU on seeds.
+- **Contenders need several placement seeds,** once the window is right. Any candidate near or above the best should be rescored under three more seeds, with Mockingjay under the same ones, before it's selected or reported as a gain. That costs about 11 CPU-hours per contender.
 - **Validated gains should come from seeds the search didn't use.** Seed 1 picked mj1's candidates, so seed 1 flatters them.
 - **A robust fitness is cheap insurance, not a fix.** Dropping the best trace, or doubling losses, would have stopped mj1 from reporting a gain it didn't have, at no cost in simulation. It can't create resolution the score lacks. As an A/B lever it needs E1's agreement data to be judged.
 - **Load misses belong in the records and in feedback.** When the evaluator next changes its records (records v2, M1), keep load and RFO misses apart. The table already does, for every stored run.
@@ -322,13 +367,10 @@ sbatch --array=0-55%13 --time=01:30:00 --export=ALL,MANIFEST=crc2-layout-s2-v1 s
 
 ## Not measured here
 
-- **The two broad gains at a longer length.** `3705d43b` and `041c5a4f` haven't run at 50M + 200M. That's about 36 CPU-hours for both under seed 1, where Mockingjay, LRU and the finalists already have runs to compare with. The longest finalist task took 2.7 hours. **Approved 2026-12-11.** From `~/AFAR_HPC` on coe-hpc3 (g17):
-
-  ```bash
-  source env/site.sh && C=$AFAR_RESULTS/campaigns/crc2-evolve-mj1/generations && TARGETS="$C/7/candidates/3705d43bf4e28d28.h $C/2/candidates/041c5a4fd8196bdc.h" sbatch --array=0-27 --time=05:00:00 --export=ALL,MANIFEST=crc2-validate-v1 slurm/calibrate_array.sbatch
-  ```
-
-- **Window agreement beyond the five finalists:** that's E1, about 18 CPU-hours per candidate at 50M + 200M per seed.
+- **Which window predicts 50M + 200M.** E1's question. Its runs give every later window from their heartbeats.
+- **Whether the late losses grow over the whole trace.** No candidate has run at 200M + 1B.
+- **sphinx3 at 50M + 200M under other seeds.** Mockingjay, g15 and the two broad candidates under seeds 2–4 would take about 7 CPU-hours (0.5–0.6 each), plus manifests for that length.
+- **Window agreement beyond these seven candidates:** that's E1 too, about 15–18 CPU-hours per candidate at 50M + 200M per seed.
 - **Placement noise at 50M + 200M.** The layout study ran only the search length.
 - **What carries over from warmup's fast mode:** E2's open question. History 1B is the largest error on Mockingjay, and it remains unexplained.
 - **Miss criticality** (M4). The cactusADM layout effect follows load misses, but whether those misses stall, overlap or merge needs a diagnostic build.

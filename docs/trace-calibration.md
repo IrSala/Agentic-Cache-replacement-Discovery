@@ -172,6 +172,7 @@ Neither short length met the 0.5 pp rule, so the rule's fallback applies: L2, fl
 
 **What the baseline campaign showed (2026-11-22).** Ranking the built-ins, which differ by several percent, is easier than ranking Mockingjay's variants, which differ by about 0.1%.
 - `crc2-evolve-mj1`'s five best behaviors scored +0.151–0.160% over Mockingjay at L2 and 0.037–0.049% below it at the reference length (job 164531, `docs/status.md`).
+- Two broader behaviors, run later, also scored below it there (job 185505). All seven gain only in the first 50M simulated instructions (`docs/score-noise.md`, result 7).
 - So at that level, L2's error is larger than the gains it is asked to rank. Longer or differently split lengths are in `docs/future-work.md` (E1, E2), and §5 measures the split.
 
 ### Warmup cost
