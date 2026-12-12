@@ -190,7 +190,8 @@ Follow it from either cluster with `make campaign-status C=<id>`. Afterwards, `c
 | `oe-toy-manual` | run OpenEvolve's toy example with no LLM (`llm.manual_mode`). Each prompt appears as `$(OUT)/manual_tasks_queue/<id>.json`; answer it by writing `<id>.answer.json` containing `{"answer": "<SEARCH/REPLACE diff>"}`. Options: `OUT=`, `CHECKPOINT=<dir>` to resume, `ITERATIONS=` (counted from the checkpoint) |
 | `oe-summary RUN=…` | one row per iteration of an OpenEvolve run: outcome or evaluator status, score, LLM and evaluation seconds, tokens |
 | `oe-compile-selftest` | check the compile-only evaluator on variants of the seed, covering every status and the timeout kill (after `make champsim`) |
-| `evaluator-selftest` | self-test result records, manifests, static checks, fitness functions and the calibration rules (seconds) |
+| `evaluator-selftest` | self-test result records, manifests, static checks, fitness functions, the calibration rules and the analysis tools (seconds) |
+| `measure-offline` | rebuild the run-stats table from every stored run, then write the score-noise and robust-rank reports to `$AFAR_RESULTS/analysis/` (about 6 min, reads only; `docs/score-noise.md`) |
 | `baseline-local EXP=…` | M1's reference run of the coe-hpc1-built binary for a manifest, writing to `$AFAR_RESULTS/reference/`. Seconds-long manifests only (`smoke-tiny-v1`) |
 | `evaluate-selftest` | build and run variants of the seed through the real evaluator, covering every contract status (a few minutes; Spack gcc 12 on coe-hpc1) |
 | `llm-fetch` | download a model profile's weights (`PROFILE=`, default `qwen2.5-coder-7b-v1`) and unpack the vLLM container into `$AFAR_ASSETS` (`LLM_PARTS=sandbox` or `model`; needs internet) |
@@ -263,7 +264,12 @@ evaluator/                      candidate evaluation (a Python package; standard
   openevolve_adapter.py         OpenEvolve's evaluate() for any registered policy, driven by the run's run.json
   toolchain_test.py             the measurements behind the candidate build strategy
   calibrate.py                  M3: write the calibration manifests, then apply the pre-set admission and length rules
+  layout_study.py               E3: page-placement seeds 2-4, their manifests and the study's analysis
+  run_stats.py                  M1, M5: every stored run's full ChampSim counters and 10M-segment timeline, in one table
+  score_noise.py                per-trace error of the search score from the window, history and placement
+  robust_rank.py                E9, S1: a campaign's behaviors re-ranked under fitness versions one trace can't carry
 scripts/                        llm_fetch.sh, traces_fetch_crc2.py, llm_ping.py, fake_llm_server.py, oe_check_config.py, oe_run_summary.py
+scripts/analysis/               one-off analysis scripts behind numbers in the docs (I3), with a README
 examples/function_minimization/ OpenEvolve's own example (v0.4.0), used to test OpenEvolve itself
 docs/status.md                  what works, the evidence, open issues and next steps
 docs/roadmap.md                 the plan to an autonomous, multi-node research system (M0–M7)
@@ -274,7 +280,8 @@ docs/llm-serving.md             LLM serving on HPC3: GPU facts, pinned assets, R
 docs/champsim-evaluator.md      how candidates are checked and compiled, and R7 results
 docs/experiment-contract.md     candidate format, manifest, result schema, fitness, failure policy (v0)
 docs/trace-calibration.md       M3: the CRC-2 trace suite, the calibration rules and their results
-docs/layout-study.md            E3: how far page placement alone moves IPC and speedup (prepared, not run)
+docs/layout-study.md            E3: how far page placement alone moves IPC and speedup, and its results (2026-12-11)
+docs/score-noise.md             how far to trust the search score: its errors per trace, robust rankings, and the next run
 docs/run-specs.md               M4: run specs, the swappable parts, and how to add one
 docs/campaigns.md               M5–M6: staged campaigns (GPU generates, CPU arrays evaluate), their state, failure handling, watchdog,
                                 limits, cost and behavioral diversity

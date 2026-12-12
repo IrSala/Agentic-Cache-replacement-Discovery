@@ -320,11 +320,23 @@ Here the same trace instructions are compared after a short warmup and after abo
 - **The cache would forget quickly:** on GemsFDTD, leslie3d and milc, LRU's LLC misses replace the whole 2 MB LLC every 1–2M instructions.
 - **The differences don't fade:** GemsFDTD's stays at about 14% across 50M–190M.
 
-**Likely cause, not yet tested: page placement.**
-- **How ChampSim places pages:** it gives each new virtual page the next physical page from a free list, shuffled once with a fixed seed (`randomization: 1` in `configs/champsim/baseline.json`; `src/vmem.cc:48-73` and `107-113`). So where a page lands depends on the order in which pages are first translated, and that order depends on timing.
-- **Why the warmup length matters:** warmup changes the timing, with no latencies and no register dependencies. So runs whose warmup ends at different points place pages differently.
-- **Why it matters for results:** placement lasts for the whole run. It decides which LLC set each line maps to (the LLC is physically indexed), and which DRAM bank and row it uses.
-- **An open question:** policies change timing too. So pages first touched during the simulated phase might be placed differently for different candidates at the same length. Whether they are, and by how much that moves scores, is untested.
+**The suspected cause, page placement, is ruled out for the large cases** (the layout study, `docs/layout-study.md`, 2026-12-11).
+- **Why placement was suspected:**
+  - **ChampSim places pages by timing.** It gives each new virtual page the next physical page from a free list, shuffled once with a fixed seed (`randomization: 1` in `configs/champsim/baseline.json`; `src/vmem.cc:48-73` and `107-113`). So where a page lands depends on the order in which pages are first translated, and warmup's timing changes that order.
+  - **Placement lasts the whole run.** It decides which LLC set each line maps to (the LLC is physically indexed), and which DRAM bank and row it uses.
+- **The test:** the five policies at 20M + 50M under placement seeds 1–4. A new seed moves almost every page, while a different warmup only reorders nearby first touches.
+- **The result:** the complete change barely moves the LRU IPCs that history moves most. Over the same trace 50M–70M:
+
+  | Trace | History | Layout (spread over four seeds) |
+  |---|---|---|
+  | GemsFDTD | 11.75% | 0.22% |
+  | leslie3d | 8.01% | 0.51% |
+  | milc | 2.85% | 0.14% |
+
+  Only sphinx3 fits placement, with history 3.05% and layout 3.49%.
+- **So something else that warmup leaves behind carries over.** Warmup here is a fast mode: no register dependencies, zero cache and pipeline latencies, and DRAM reads answered at once with writes discarded (`src/ooo_cpu.cc:175`, `src/cache.cc:385`, `src/dram_controller.cc:111`). What persists from it for over 100M instructions is unknown.
+- **History mostly cancels in speedup:** 0.32% on average over traces and policies, against 0.71% for layout. Layout is the larger noise in the number candidates are ranked by. On Mockingjay it moves the 14-trace speedup between 11.11% and 12.13%, and cactusADM's between +7.1% and +13.4%.
+- **Still open:** policies change timing too, so under one seed, pages first touched during the simulated phase may be placed a little differently for different candidates. How much that moves scores is untested.
 
 ### Accuracy against the whole trace, by cost
 
@@ -403,4 +415,4 @@ Here the same trace instructions are compared after a short warmup and after abo
 ### What this changes
 
 - **The split between warmup and simulation is settled for now.** Neither 50M + 20M nor a longer warmup is a cheap route to accuracy (`docs/future-work.md`, E2).
-- **Placement sensitivity comes first.** If confirmed, it's a noise floor that no window length removes, so it's measured before any length is tuned (`docs/future-work.md`, E3).
+- **Placement sensitivity was measured first** (`docs/layout-study.md`). It is a noise floor that longer windows reduce only slowly. For Mockingjay-like policies it is larger than mj1's gain, so any length that gets tuned needs several placement seeds too (`docs/future-work.md`, E3).

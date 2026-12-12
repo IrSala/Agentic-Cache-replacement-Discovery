@@ -29,7 +29,8 @@ Any idea that changes results becomes a run-spec part and a lever document once 
 
 **No length we can afford is accurate to 0.1%** (`docs/trace-calibration.md` §5).
 - **Against the whole trace** (200M + 1B), every option up to the validation length is off by 1.3–4.4% on its worst reference policy, and by 2.7–5.2% per trace.
-- **History changes results too.** The same instructions give per-trace results several percent apart depending on what was simulated before them, likely through page placement (E3).
+- **History changes results too.** The same instructions give per-trace results several percent apart depending on what was simulated before them. Page placement isn't the main reason (E3).
+- **So does page placement.** Changing only ChampSim's placement seed moves Mockingjay's 14-trace speedup between 11.11% and 12.13%, and its cactusADM speedup between +7.1% and +13.4% (E3, `docs/layout-study.md`).
 
 **Novelty leaks more than validity.** Of 1,050 replies:
 
@@ -209,11 +210,12 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
   - how often the sign of the gain over the seed agrees
   - which traces carry the error
   - every 50M + N length and 10M segment, which the heartbeats give at no extra cost (`docs/trace-calibration.md` §5, fact 1)
+  - agreement on each candidate's gain over the seed, not only on its speedup over LRU. Most of the window's error cancels in that difference: the finalists' per-trace gains moved by 0.4 points between the lengths, where Mockingjay's speedup moved by 2.7 (`docs/score-noise.md`)
 - **Precedent:** this is the usual check of a cheap score against the reference, as in neural-architecture search's Kendall τ between a cheap training scheme and the full one (`research_notes/LLC policy and evolutionary search metrics/search_benchmarking_efficiency.md`).
 
-**Cost:** about 18 CPU-hours per Mockingjay-like candidate (job 164531), so about 530 CPU-hours.
+**Cost:** about 18 CPU-hours per Mockingjay-like candidate (job 164531), so about 530 CPU-hours per placement seed.
 
-**Before it:** E3's placement test. If placement moves per-trace results by several percent, a few of the 30 need a second placement too, or the agreement measures placement as much as the score.
+**Before it: the layout study (E3), now done.** It found that placement moves Mockingjay's per-trace speedup by up to about 6%, and its suite speedup by about 1 point. So Mockingjay-like candidates need several placement seeds at both lengths, with LRU under the same seeds; otherwise the agreement measures placement as much as the score. How many seeds is E3's open question, and it sets this run's cost.
 
 **What it decides:** whether E4 or E5 is needed, and which traces E6 would lengthen. It belongs before any large lever comparison.
 
@@ -230,7 +232,9 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
 - **It doesn't buy accuracy by itself.** At about equal cost, more simulation matched or beat more warmup against the whole trace. After 200M of warmup, SRRIP came out 2.1–3.2% high at windows up to 100M.
 - **Its one consistent effect is on Mockingjay.** Short warmups understate its speedup by 2.5–3.5% against the whole trace, more than they understate the built-ins. Among Mockingjay variants that learn alike, that mostly cancels.
 
-**What the study found instead.** The same instructions give per-trace results several percent apart after different histories, and the differences outlast what a cache holds. That points to page placement, not warmth (E3).
+**What the study found instead.** The same instructions give per-trace results several percent apart after different histories, and the differences outlast what a cache holds.
+- **Not warmth, and not placement.** The layout study (E3) ruled out page placement for the large cases: four placement seeds move GemsFDTD's LRU IPC by 0.22%, while history moves it by 11.75%.
+- **So something else that warmup's fast mode leaves behind carries over.** What it is, is open. The items below are candidates.
 
 **Still open:**
 - **In-flight instructions.** Up to a ROB's worth (352 entries) is fetched under warmup's zero latencies and retires in the simulated region. That's negligible at 20M, but unconfirmed.
@@ -248,42 +252,44 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
 
 ### E3. Measure and remove page-placement noise
 
-**Why** (`docs/trace-calibration.md` §5). The same trace instructions, simulated after a short warmup and after about 1B instructions of history, differ:
+**Status: measured on 2026-12-11** (`docs/layout-study.md`). Placement is real noise, and large for Mockingjay-like policies, but it isn't what makes results depend on history. Removing it is open.
+
+**Why it was raised** (`docs/trace-calibration.md` §5). The same trace instructions differ when simulated after a short warmup and after about 1B instructions of history:
 - **in IPC:** by 3.8–7.6% on average, and by up to 36%
 - **in per-trace speedup over LRU:** by 1.4–2.4% on average, and by up to 26%
 
-Two short runs disagree with each other too. On LRU, GemsFDTD's IPC over the same 20M instructions differs by 11.8% between the 20M + 50M and 50M + 200M runs.
+ChampSim places pages by timing, so placement was the suspect. It hands each new virtual page the next physical page from a list, shuffled once with a fixed seed (`randomization: 1`; `src/vmem.cc`). The LLC and L2 are physically indexed, so placement decides which sets a page's lines use, and also their DRAM channel, bank and row.
 
-**Why placement is the likely cause:**
-- **The differences outlast the cache.** On GemsFDTD, leslie3d and milc, LRU's misses replace the whole LLC every 1–2M instructions, yet the differences last for 100M or more.
-- **ChampSim places pages by timing.** It hands each new virtual page the next physical page from a free list, shuffled once with a fixed seed (`randomization: 1`; `src/vmem.cc`). So a page's physical address depends on the order of first translations, and warmup's timing changes that order.
-- **Placement lasts the whole run.** It decides each line's LLC set (the LLC is physically indexed) and its DRAM bank and row.
+**What the layout study found** (LRU, SRRIP, DRRIP, SHiP and Mockingjay at 20M + 50M under placement seeds 1–4; 64 CPU-hours):
+- **Rankings hold.** The order is Mockingjay > SHiP > DRRIP > SRRIP under every seed.
+- **Mockingjay's gain doesn't.** Its 14-trace speedup ranges from 11.11% to 12.13%, about six times mj1's +0.16%. The built-ins' move by 0.09–0.25%.
+- **Per trace, Mockingjay's speedup moves by more than 1% on five traces:**
+  - cactusADM by 5.7% (from +7.1% to +13.4%)
+  - sphinx3 by 5.8%
+  - mcf, gcc and soplex by 1.2–1.5%
 
-**Why it matters:**
-- **Every per-trace result would carry this noise.** No window length removes it.
-- **Candidates may differ for reasons unrelated to replacement.** If a candidate's timing changes the order in which new pages are first touched during the simulated phase, its pages land elsewhere.
-- **mj1's own gain may be affected.** cactusADM, where mj1's whole gain sat, is one of the sensitive traces: LRU's IPC there differs by 10–11% between short runs and the 200M + 1B run's second pass.
+  mj1's g15 led Mockingjay on cactusADM by 3.2%, under one seed.
+- **Part of the effect is after the LLC.** On cactusADM, gcc and mcf, Mockingjay's IPC moves more than its LLC misses do.
+- **Longer runs help slowly.** The mean speedup spread is 0.92% at 10M simulated and 0.67% at 50M.
+- **Placement is not the history effect.** Four seeds move GemsFDTD's LRU IPC by 0.22% and leslie3d's by 0.51%; history moves them by 11.75% and 8.01%. Only sphinx3 fits placement. What carries over from warmup is open (E2).
 
-**First step: the layout study** (`docs/layout-study.md`; prepared 2026-12-11, not run).
-- **The configurations:** copies of the stock configuration with placement seeds 2, 3 and 4, and nothing else changed. The manifests `crc2-layout-s{2,3,4}-v1` name them, and builds now follow a manifest's `base_config`.
-- **The runs:** LRU, SRRIP, DRRIP, SHiP and Mockingjay at 20M + 50M on the 14 traces. That's 210 tasks, about 68 CPU-hours. Seed 1's runs already exist.
-- **The report** (`python -m evaluator.layout_study --analyze`):
-  - per trace and policy, IPC and speedup over LRU across the four layouts
-  - each policy's suite speedup under each seed
-  - the spread at 10M–50M simulated
-  - the warmup history difference beside the layout spread, on the same instructions
-- **Later, if needed:** mj1's g15 under the same seeds (about 23 CPU-hours), to see whether its +3.2% lead on cactusADM survives.
-- **It needs your approval** to submit (Slurm).
+**The remedies, in the light of that:**
 
-**If placement matters, three remedies:**
+| Remedy | What it does | Cost and catch | Where it stands |
+|---|---|---|---|
+| (a) Average over placements | Score each candidate under k placement seeds, with LRU's baselines under the same k | k× the CPU; k not yet sized | The literature's practice, and the main candidate. It could apply only to the layout-sensitive traces |
+| (b) Place pages independently of timing | A small patch to `va_to_pa`: the physical page becomes a hash of the virtual page | A patched scoring build and new baselines. Results no longer match stock ChampSim or published numbers | Not needed for diagnosis. On its own it keeps one layout's luck, which a search could fit. Its one use is the candidate-specific reordering below. A hash that includes the seed would combine it with (a) |
+| (c) Place pages during warmup | A warmup long enough that most pages are first touched before the scored region | Removes only the part that differs by candidate | Doesn't touch layout luck, which is the large part |
 
-| Remedy | What it does | Cost and catch |
-|---|---|---|
-| (a) Average over placements | Score each candidate under k placement seeds | k× the CPU |
-| (b) Place pages independently of timing | A small patch to `va_to_pa`: the physical page becomes a fixed hash of the virtual page. Every run, policy and warmup length then places every page the same way | A patched scoring build and new baselines. Comparisons with published numbers need the stock build |
-| (c) Place pages during warmup | A warmup long enough that most pages are first touched before the scored region, where timing hardly depends on the policy | Removes only the part that differs between candidates, not run-to-run differences |
+**Still open:**
+- **How many seeds a score needs.** That sets E1's cost, and it depends on whether layout luck cancels when a candidate is compared with its parent.
+  - **Between the built-ins, it doesn't.** Under the same seed, two built-ins differ by as much as each differs from LRU (`docs/score-noise.md`, result 3).
+  - **Between Mockingjay and its variants, it's untested.** Step 2 in `docs/score-noise.md` tests it with g15 and three broad mj1 behaviors under seeds 2–4. It's prepared, waits for approval, and costs about 50 CPU-hours.
+- **Whether mj1's g15 keeps its cactusADM lead under seeds 2–4.** It's part of that run (about 13 CPU-hours of it).
+- **Placement that differs by candidate.** Under one seed, a candidate's timing can reorder nearby first touches during the simulated phase. So a candidate and LRU may not share exactly the same layout. This is unmeasured; measuring it needs a diagnostic build that prints the page map.
+- **Why Mockingjay is more sensitive than the built-ins.** One part of its design depends on placement: with this LLC, each physical page has exactly one line in its 32 sampled sets, and which line that is depends on placement. But SHiP and DRRIP also learn from fixed sets.
 
-**Class:** the test changes nothing. Each remedy changes results.
+**Class:** the study changed nothing. Each remedy changes results.
 
 ### E4. Search at a longer length
 
@@ -369,6 +375,14 @@ Two short runs disagree with each other too. On LRU, GemsFDTD's IPC over the sam
 
 ### E9. Use a fitness robust to one-trace gains
 
+**Status: re-ranked offline on 2026-12-11** (`evaluator.robust_rank`, `docs/score-noise.md` result 4).
+- **Two versions agree with the validation run:** dropping each behavior's best trace, or counting losses twice.
+  - Both put all five finalists below the seed, where they landed at 50M + 200M.
+  - Both leave at most one behavior above the seed, by +0.004 and +0.017 log points.
+- **The behaviors they prefer** gain a little on 5–7 traces.
+- **Two versions don't work as built.** Weighting traces by placement precision, and the median, favor behaviors that lose on average.
+- **What's left:** judging the versions on E1's agreement data, and the A/B campaign.
+
 **Why:** a geomean over 14 traces lets one trace's effect decide selection. mj1's whole gain sat on cactusADM (§4).
 
 **What:** a new fitness version. Two examples:
@@ -409,6 +423,14 @@ Score finalists, not campaigns, under conditions the search never saw:
 
 ### M1. Keep more of ChampSim's output in the records
 
+**Status: the table is built (2026-12-11).** `evaluator.run_stats` reads every stored run's counters into `$AFAR_RESULTS/analysis/run-stats-v1.jsonl`. The records themselves are unchanged (`docs/score-noise.md`).
+- **First finding:** LLC load misses explain IPC far better than demand MPKI, which adds RFO misses to them.
+  - On gcc, R² over mj1's behaviors is 0.74 against 0.40.
+  - On milc, 0.57 against 0.26.
+  - With miss latency and writebacks added, gcc reaches 0.89.
+  - On cactusADM, load misses also order Mockingjay's IPC under the four placement seeds, where demand MPKI doesn't.
+- **What's left:** records version 2 in the evaluator, keeping load and RFO misses apart.
+
 **Why.** A candidate's fitness is one number, and the records add only LLC demand MPKI and hit rate per trace. None of this says which misses a policy removed, or whether they stalled the core.
 - **Misses differ in cost.** One overlapped with other misses costs little; one the core waits on (pointer chasing in mcf) stalls retirement. Qureshi et al., "A Case for MLP-Aware Cache Replacement" (ISCA 2006), builds replacement on that difference.
 - **Hit rate can mislead.** CacheForge reports that many of its highest-hit-rate policies gave lower IPC than the baselines (`research_notes/Policy comparison beyond IPC/sources.md`).
@@ -438,7 +460,17 @@ Score finalists, not campaigns, under conditions the search never saw:
 **Limits:**
 - **No IPC.** The replay gives hits and misses, so criticality (M4) still needs ChampSim.
 - **No prefetchers.** A prefetch configuration (E10) would make the stream depend on the policy.
-- **One placement.** The stream carries physical addresses, so it fixes one page placement (E3). That's an advantage for comparing policies, as long as the replay isn't read as the timed result.
+- **One placement per recording.** The stream carries physical addresses, so a recording fixes one page placement (E3) in two ways.
+  - **Which LLC set each line uses.**
+  - **Which accesses reach the LLC at all,** because the L2's 1024 sets are physically indexed too (bits 6–15).
+
+  **What the replay escapes:**
+  - **Placement that differs by candidate:** every candidate replays the same addresses.
+  - **Layout's effects after the LLC,** on DRAM timing and miss cost. On cactusADM these move Mockingjay's IPC by 3.9% between two seeds with the same miss rate.
+
+  **What it keeps:** layout's effect on miss counts. Mockingjay's MPKI spread over four seeds averages 3.55% per trace.
+
+  **The fix is cheap:** record each trace once per seed, an LRU-cost run of about 5 CPU-hours per seed at 20M + 50M, then replay every candidate under every seed. Relabelling one recording's pages to fake new layouts would get the LLC sets right but not the L2's filtering, so it would need checking against real recordings.
 - **Size:** at 20M + 50M the 14 traces' LRU demand MPKIs sum to 266.9, so about 13 million demand misses across the 50M windows, plus hits and writebacks.
 
 **Why it's the hub.** Most ideas that need a fast, policy-specific signal need it:
@@ -484,6 +516,11 @@ With M2, the replay can report more than whether each access hits:
 **Where to look first:** gcc, milc and cactusADM, where MPKI fails to explain IPC (§4).
 
 ### M5. Report results by 10M segment
+
+**Status: built (2026-12-11).**
+- **The table:** the run-stats table keeps every run's timeline.
+- **The command:** `python -m evaluator.run_stats --compare A B` gives A's speedup over B per trace and per 10M segment (`--segment N` for other sizes).
+- **Left:** putting it in F1's report.
 
 **What:** IPC per 10M-instruction segment, for each trace and candidate, against the parent and the seed.
 
@@ -812,7 +849,7 @@ Since the nodes are offline, it can take three forms.
 - **These are hindsight bounds.** Set dueling chooses per phase, not per trace, so it can do better or worse.
 - **The state budget is tight.** The finalists already claim 46.5–47.5 KB of the 48, so two full policies don't fit. A pair must share structures; the seed uses 31.9 KB.
 - **The 14-trace numbers lean on the two unstable traces,** so the 12-trace column is the safer guide.
-- **The bounds are at the search length,** with its placement noise (E3).
+- **The bounds are at the search length and under one placement seed.** Placement alone moves Mockingjay's cactusADM speedup by 6.3 points (E3).
 
 ### G11. Tune constants with an optimizer
 
@@ -915,7 +952,7 @@ Prompts could shrink from four full programs, 87% of today's median prompt, to a
 - **It rewards broad gains** over one-trace gains (E9).
 - **It ties the grid to behavior.** OpenEvolve's grid ignores behavior today: its cells use code length and text difference (`feature_dimensions` defaults to `complexity` and `diversity`; `configs/search/champsim-rewrite-v1.yaml` keeps them).
 
-**First step:** re-rank mj1's behaviors offline, with E9.
+**First step:** re-rank mj1's behaviors offline, with E9. **Done (2026-12-11):** as a ranking, "traces up" agrees least with today's (Kendall τ 0.66). Its top behaviors gain on 7 traces, though one of them loses 0.38 log points on average, so it needs the mean beside it (`docs/score-noise.md` result 4).
 
 **Class:** changes results (selection).
 
@@ -975,6 +1012,11 @@ Distinct label tuples then count as distinct kinds of policy. That gives a secon
 **Cost of the upgrade:** re-check the adapter against 0.4.1's worker (`check_version` pins 0.4.0), diff the two workers, and rerun the self-tests.
 
 ### I3. Commit the analysis scripts
+
+**Status: done for most (2026-12-11).**
+- **Kept as they ran:** the trace profile and drivers, the prefix scores, the window study and the layout study's extras are in `scripts/analysis/`, with a README saying which doc numbers each produced.
+- **Replaced by tested modules:** what they share is now `evaluator.run_stats`, `evaluator.score_noise` and `evaluator.robust_rank`.
+- **No script yet:** the G10 composition bounds and the census of edits that changed only constants.
 
 **What:** the analyses behind §4 and `docs/trace-calibration.md` §5 ran from scratch scripts. They become committed tools:
 - the trace profile and its drivers

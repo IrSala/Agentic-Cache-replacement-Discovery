@@ -1,6 +1,6 @@
 # Future work
 
-As of 2026-12-10. These are ideas raised after the baseline campaign `crc2-evolve-mj1` (`docs/status.md`). None is built or decided.
+As of 2026-12-11. These are ideas raised after the baseline campaign `crc2-evolve-mj1` (`docs/status.md`). Most are neither built nor decided. Where one has been measured or built, its row says so.
 
 **How the pages divide the work:**
 - **This page:** the catalog and the order.
@@ -15,7 +15,11 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 - **No affordable length fixes that by itself.** Against the whole trace (200M + 1B):
   - every option up to the validation length is off by 1.3–4.4% on its worst reference policy, and 2.7–5.2% per trace
   - warmup costs a third as much per instruction as simulation, but at equal cost a longer warmup didn't buy accuracy
-- **Results depend on what ran before.** The same instructions give per-trace results several percent apart after different histories, likely through page placement. Measuring that comes first (E3).
+- **Results depend on what ran before, and on page placement.** The same instructions give per-trace results several percent apart after different histories; page placement isn't the main reason (E2). Placement is noise of its own. Changing only ChampSim's placement seed moves Mockingjay's 14-trace speedup between 11.11% and 12.13%, about six times mj1's gain (E3, `docs/layout-study.md`).
+- **The score's errors are many times the gains it ranks** (`docs/score-noise.md`).
+  - **On speedup over LRU:** Mockingjay's per-trace error averages 3.8 log points from the window, 3.9 from history and 1.5 from placement.
+  - **On a candidate's gain over its parent:** most of the window error cancels. What's left, about 0.4 per trace and 0.2 for the suite, still exceeds mj1's gain.
+  - **A robust fitness would have caught it.** Dropping each behavior's best trace puts mj1's finalists below the seed, as validation did.
 - **On the generation side, novelty leaks more than validity.** 85.6% of mj1's 1,050 replies were valid, but only 192 showed a new behavior.
 - **GPU time is cheap and simulation dear,** about 3.9 CPU-hours per evaluation. That favors spending model calls to simulate less.
 
@@ -30,15 +34,15 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 
 | ID | Idea | First step | Class |
 |---|---|---|---|
-| E1 | [Measure the search score's rank agreement](future-work-details.md#e1-measure-the-search-scores-rank-agreement) | About 30 mj1 behaviors at 50M + 200M, reported per trace and per 10M segment: about 530 CPU-hours | none |
+| E1 | [Measure the search score's rank agreement](future-work-details.md#e1-measure-the-search-scores-rank-agreement) | About 30 mj1 behaviors at 50M + 200M, reported per trace and per 10M segment: about 530 CPU-hours per placement seed (E3) | none |
 | E2 | [Change the warmup and window split](future-work-details.md#e2-change-the-warmup-and-window-split) | **Answered from logs (2026-12-10).** 50M + 20M repeats today's wrong ranking, and at equal cost more simulation matched or beat more warmup | changes results |
-| E3 | [Measure and remove page-placement noise](future-work-details.md#e3-measure-and-remove-page-placement-noise) | The layout study (`docs/layout-study.md`): five policies at 20M + 50M under placement seeds 2–4, about 68 CPU-hours; prepared, not run | none, then changes results |
+| E3 | [Measure and remove page-placement noise](future-work-details.md#e3-measure-and-remove-page-placement-noise) | **Measured (2026-12-11, `docs/layout-study.md`).** Rankings hold under four seeds, but Mockingjay's suite speedup moves by about 1 point and its per-trace speedup by up to about 6%. Between the built-ins, layout luck doesn't cancel. Next: four mj1 candidates under seeds 2–4 test whether it cancels between Mockingjay variants (about 50 CPU-hours, prepared in `docs/score-noise.md`) | none, then changes results |
 | E4 | [Search at a longer length](future-work-details.md#e4-search-at-a-longer-length) | After E1. About 3.75× the CPU per candidate | changes results |
 | E5 | [Score in two stages](future-work-details.md#e5-score-in-two-stages) | After E1. About 40–75 CPU-hours per generation on top of mj1's 107 | changes results |
 | E6 | [Give unstable traces longer windows](future-work-details.md#e6-give-unstable-traces-longer-windows) | E1's per-trace agreement chooses the traces | changes results |
 | E7 | [Score several windows per trace](future-work-details.md#e7-score-several-windows-per-trace) | Research-grade. Spread windows halve the per-trace error, but cost 1.7–2× the validation length | changes results |
 | E8 | [Stop clear losers early](future-work-details.md#e8-stop-clear-losers-early) | Replay mj1's records under stopping rules: no simulation | changes results, offline first |
-| E9 | [Use a fitness robust to one-trace gains](future-work-details.md#e9-use-a-fitness-robust-to-one-trace-gains) | Re-rank mj1's 193 behaviors: no simulation | changes results, offline first |
+| E9 | [Use a fitness robust to one-trace gains](future-work-details.md#e9-use-a-fitness-robust-to-one-trace-gains) | **Re-ranked (2026-12-11, `docs/score-noise.md`).** Dropping each behavior's best trace, or doubling losses, puts all five finalists below the seed, as 50M + 200M did. No behavior stays clearly above it | changes results, offline first |
 | E10 | [Check generality](future-work-details.md#e10-check-generality) | Held-out traces, prefetchers on, multi-core, on finalists only | none |
 | E11 | [Put hardware cost in the fitness](future-work-details.md#e11-put-hardware-cost-in-the-fitness) | After M6 | changes results |
 
@@ -46,11 +50,11 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 
 | ID | Idea | First step | Class |
 |---|---|---|---|
-| M1 | [Keep more of ChampSim's output in the records](future-work-details.md#m1-keep-more-of-champsims-output-in-the-records) | Records version 2 from the raw JSON already on disk: misses by access type, writebacks, miss latency, DRAM row hits | none |
+| M1 | [Keep more of ChampSim's output in the records](future-work-details.md#m1-keep-more-of-champsims-output-in-the-records) | **Table built (2026-12-11):** every stored run's counters (`evaluator.run_stats`). LLC load misses explain IPC where demand MPKI doesn't (gcc R² 0.74 against 0.40). Left: records version 2 | none |
 | M2 | [Build the LLC access-stream replay](future-work-details.md#m2-build-the-llc-access-stream-replay) | Build the recorder, then check the replay's MPKI against ChampSim's. **The hub:** M3, G2, G11, G12, F3, F5 and G17 need it | none |
 | M3 | [Report replay metrics: reuse distance, the gap to Belady, miss classes](future-work-details.md#m3-report-replay-metrics-reuse-distance-the-gap-to-belady-miss-classes) | After M2 | none |
 | M4 | [Measure miss criticality in a diagnostic build](future-work-details.md#m4-measure-miss-criticality-in-a-diagnostic-build) | A patch in a build kept apart from scoring; gcc, milc and cactusADM first | none |
-| M5 | [Report results by 10M segment](future-work-details.md#m5-report-results-by-10m-segment) | From the heartbeats every log already has | none |
+| M5 | [Report results by 10M segment](future-work-details.md#m5-report-results-by-10m-segment) | **Built (2026-12-11):** `run_stats --compare` gives per-trace and per-segment speedups between any two runs | none |
 | M6 | [Compute a policy's state size](future-work-details.md#m6-compute-a-policys-state-size) | A function, then a check on the finalists' hand-counted 46.5–47.5 KB | none |
 
 ### F. Feedback: what the model is told
@@ -89,7 +93,7 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 
 | ID | Idea | First step | Class |
 |---|---|---|---|
-| S1 | [Count traces improved as a MAP-Elites dimension](future-work-details.md#s1-count-traces-improved-as-a-map-elites-dimension) | Re-rank mj1's behaviors, with E9 | changes results, offline first |
+| S1 | [Count traces improved as a MAP-Elites dimension](future-work-details.md#s1-count-traces-improved-as-a-map-elites-dimension) | **Re-ranked with E9 (2026-12-11).** It agrees least with today's ranking (τ 0.66), and needs the mean beside it | changes results, offline first |
 | S2 | [Use LLM categories as a diversity signal](future-work-details.md#s2-use-llm-categories-as-a-diversity-signal) | Label mj1's 899 valid replies and test the labels against behavior: GPU only | none offline; changes results if used |
 
 ### I. Enablers
@@ -98,19 +102,22 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 |---|---|---|---|
 | I1 | [A generation run-spec part and strategy arms in the replay](future-work-details.md#i1-a-generation-run-spec-part-and-strategy-arms-in-the-replay) | Identity check: today's strategy must give byte-identical prompts | none |
 | I2 | [Per-request seeds, or OpenEvolve 0.4.1](future-work-details.md#i2-per-request-seeds-or-openevolve-041) | Diff 0.4.0's worker against 0.4.1's | none |
-| I3 | [Commit the analysis scripts](future-work-details.md#i3-commit-the-analysis-scripts) | The trace profile, prefix scores, window study and composition bounds | none |
+| I3 | [Commit the analysis scripts](future-work-details.md#i3-commit-the-analysis-scripts) | **Done (2026-12-11), `scripts/analysis/`,** except the G10 bounds and the constants census | none |
 
 ## The order
 
 Generation and evaluation share one bottleneck: the search score doesn't yet track longer runs at Mockingjay's level. So offline work comes first, then what makes the score trustworthy, then campaigns.
 
 0. **Offline, no simulation.**
-   - M1, M5 and I3: richer records, segment reports, committed scripts.
-   - E8, E9 and S1 replayed or re-ranked on mj1's records, and G4's critic scored on them.
-   - I1, so that generation strategies can be replayed.
+   - **Done (2026-12-11; `docs/score-noise.md`):**
+     - M1's table, M5's segment comparison and I3's scripts
+     - E9's and S1's re-rankings
+     - the per-trace error budget
+   - **Still to do:** E8's stopping rules replayed on mj1's records, G4's critic scored on them, and I1 so that generation strategies can be replayed.
 1. **Make the score trustworthy.**
-   - **E3's layout study first** (about 68 CPU-hours; `docs/layout-study.md`). If placement moves per-trace results by several percent, E1 has to account for it.
-   - **Then E1** (about 530 CPU-hours) at 50M + 200M, per trace and per 10M segment, with E9's robust rankings beside it.
+   - **E3's layout study: done** (64 CPU-hours; `docs/layout-study.md`). Placement moves Mockingjay-like scores by more than mj1's gain, so scores need several placement seeds.
+   - **Next, four mj1 candidates under seeds 2–4** (about 50 CPU-hours; prepared in `docs/score-noise.md`, waiting for approval). They show whether layout luck cancels between Mockingjay and its variants, which sets how many seeds a score needs.
+   - **Then E1** at 50M + 200M, per trace and per 10M segment, with E9's robust rankings beside it. It should report agreement on each candidate's gain over the seed, not only on speedup over LRU. Its 530 CPU-hours were for one seed, so seeds multiply it.
 2. **Replay arms, GPU only.**
    - **G1:** repair against resampling, on mj1's 65 compile failures.
    - **G5, G6, G8, G9 and G10** on mj1's parents. They're judged by distinct compiling replies, then by new behaviors on bzip2 + soplex.
@@ -132,7 +139,7 @@ Generation and evaluation share one bottleneck: the search score doesn't yet tra
 
 **How the ideas connect:**
 - E1 and E2 use the same kind of data: every 50M + N length comes from one 50M + 200M run's heartbeats.
-- E3 decides how E1 is read, and whether any per-trace result below a few percent can be trusted.
+- E3 decides how E1 is read. Per-trace results from one placement seed can't separate Mockingjay-like candidates by less than about 1–6%, depending on the trace.
 - M2 feeds seven other ideas. M3, F3 and S2 all try to tell policies apart beyond per-trace cycles (`docs/campaigns.md` §9).
 - G6, G7 and G8 share a planner. G9 and G10 share a crossover prompt.
 
