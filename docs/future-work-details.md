@@ -215,7 +215,9 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
 
 **Cost:** about 18 CPU-hours per Mockingjay-like candidate (job 164531), so about 530 CPU-hours per placement seed.
 
-**Before it: the layout study (E3), now done.** It found that placement moves Mockingjay's per-trace speedup by up to about 6%, and its suite speedup by about 1 point. So Mockingjay-like candidates need several placement seeds at both lengths, with LRU under the same seeds; otherwise the agreement measures placement as much as the score. How many seeds is E3's open question, and it sets this run's cost.
+**Before it: the layout study (E3), now done.** It found that placement moves Mockingjay's per-trace speedup by up to about 6%, and its suite speedup by about 1 point. So Mockingjay-like candidates need several placement seeds at both lengths, with LRU under the same seeds; otherwise the agreement measures placement as much as the score. At the search length, one seed leaves ±0.18 on a candidate's gain over Mockingjay and four leave ±0.09 (`docs/score-noise.md`, result 6). The noise at 50M + 200M isn't measured.
+
+**Candidates to include:** `3705d43b` and `041c5a4f`, which gained over Mockingjay under all four seeds, and g15, whose gain didn't survive seeds 2–4.
 
 **What it decides:** whether E4 or E5 is needed, and which traces E6 would lengthen. It belongs before any large lever comparison.
 
@@ -252,7 +254,7 @@ So the amount of detail is itself a lever to compare, not a choice to settle by 
 
 ### E3. Measure and remove page-placement noise
 
-**Status: measured on 2026-12-11** (`docs/layout-study.md`). Placement is real noise, and large for Mockingjay-like policies, but it isn't what makes results depend on history. Removing it is open.
+**Status: measured on 2026-12-11** (`docs/layout-study.md`). Placement is real noise, and large for Mockingjay-like policies, but it isn't what makes results depend on history. Most of it cancels between a candidate and Mockingjay under the same seed, but not enough for one seed (`docs/score-noise.md`, result 6). Removing it is open.
 
 **Why it was raised** (`docs/trace-calibration.md` §5). The same trace instructions differ when simulated after a short warmup and after about 1B instructions of history:
 - **in IPC:** by 3.8–7.6% on average, and by up to 36%
@@ -277,15 +279,17 @@ ChampSim places pages by timing, so placement was the suspect. It hands each new
 
 | Remedy | What it does | Cost and catch | Where it stands |
 |---|---|---|---|
-| (a) Average over placements | Score each candidate under k placement seeds, with LRU's baselines under the same k | k× the CPU; k not yet sized | The literature's practice, and the main candidate. It could apply only to the layout-sensitive traces |
+| (a) Average over placements | Score each candidate under k placement seeds, with LRU's baselines under the same k | k× the CPU. At 20M + 50M, k = 4 leaves ±0.09 on a gain over Mockingjay, at about 15 CPU-hours per candidate | The literature's practice, and the main candidate. Cheapest as a second stage, only for candidates near or above the best |
 | (b) Place pages independently of timing | A small patch to `va_to_pa`: the physical page becomes a hash of the virtual page | A patched scoring build and new baselines. Results no longer match stock ChampSim or published numbers | Not needed for diagnosis. On its own it keeps one layout's luck, which a search could fit. Its one use is the candidate-specific reordering below. A hash that includes the seed would combine it with (a) |
 | (c) Place pages during warmup | A warmup long enough that most pages are first touched before the scored region | Removes only the part that differs by candidate | Doesn't touch layout luck, which is the large part |
 
 **Still open:**
-- **How many seeds a score needs.** That sets E1's cost, and it depends on whether layout luck cancels when a candidate is compared with its parent.
-  - **Between the built-ins, it doesn't.** Under the same seed, two built-ins differ by as much as each differs from LRU (`docs/score-noise.md`, result 3).
-  - **Between Mockingjay and its variants, it's untested.** Step 2 in `docs/score-noise.md` tests it with g15 and three broad mj1 behaviors under seeds 2–4. It's prepared, waits for approval, and costs about 50 CPU-hours.
-- **Whether mj1's g15 keeps its cactusADM lead under seeds 2–4.** It's part of that run (about 13 CPU-hours of it).
+- **How many seeds a score needs: sized** (`docs/score-noise.md`, result 6).
+  - **Between the built-ins, luck doesn't cancel.** Under the same seed, two built-ins differ by as much as each differs from LRU.
+  - **Between Mockingjay and its variants, most of it does.** A candidate's suite gain over Mockingjay moves by 0.09 points per seed (SD), against 0.39 for Mockingjay's speedup over LRU.
+  - **So one seed leaves ±0.18 on a gain, and four leave ±0.09.**
+  - **Still to build:** the second stage that rescores contenders under three more seeds. It changes which candidates are kept, so it's an A/B lever, like E5.
+- **mj1's g15 doesn't keep its cactusADM lead:** +3.16 under seed 1, and between −0.99 and +0.76 under seeds 2–4. Its suite gain averages −0.02 over those seeds.
 - **Placement that differs by candidate.** Under one seed, a candidate's timing can reorder nearby first touches during the simulated phase. So a candidate and LRU may not share exactly the same layout. This is unmeasured; measuring it needs a diagnostic build that prints the page map.
 - **Why Mockingjay is more sensitive than the built-ins.** One part of its design depends on placement: with this LLC, each physical page has exactly one line in its 32 sampled sets, and which line that is depends on placement. But SHiP and DRRIP also learn from fixed sets.
 
@@ -381,6 +385,7 @@ ChampSim places pages by timing, so placement was the suspect. It hands each new
   - Both leave at most one behavior above the seed, by +0.004 and +0.017 log points.
 - **The behaviors they prefer** gain a little on 5–7 traces.
 - **Two versions don't work as built.** Weighting traces by placement precision, and the median, favor behaviors that lose on average.
+- **Under other placement seeds** (`docs/score-noise.md`, result 6), the top behaviors under "drop best" and "traces up" kept gains over Mockingjay, the top one under "losses x2" didn't, and today's top one, g15, lost its gain.
 - **What's left:** judging the versions on E1's agreement data, and the A/B campaign.
 
 **Why:** a geomean over 14 traces lets one trace's effect decide selection. mj1's whole gain sat on cactusADM (§4).

@@ -19,6 +19,7 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 - **The score's errors are many times the gains it ranks** (`docs/score-noise.md`).
   - **On speedup over LRU:** Mockingjay's per-trace error averages 3.8 log points from the window, 3.9 from history and 1.5 from placement.
   - **On a candidate's gain over its parent:** most of the window error cancels. What's left, about 0.4 per trace and 0.2 for the suite, still exceeds mj1's gain.
+  - **Placement luck is mostly shared with the parent, but not enough.** A candidate's suite gain over Mockingjay moves by 0.09 points per seed (SD), against 0.39 for Mockingjay over LRU. mj1's +0.16 doesn't survive other seeds: g15 averages −0.02 under seeds 2–4. Two broader mj1 behaviors gain under all four.
   - **A robust fitness would have caught it.** Dropping each behavior's best trace puts mj1's finalists below the seed, as validation did.
 - **On the generation side, novelty leaks more than validity.** 85.6% of mj1's 1,050 replies were valid, but only 192 showed a new behavior.
 - **GPU time is cheap and simulation dear,** about 3.9 CPU-hours per evaluation. That favors spending model calls to simulate less.
@@ -36,7 +37,7 @@ When an idea becomes something a campaign can switch on, it gets a lever documen
 |---|---|---|---|
 | E1 | [Measure the search score's rank agreement](future-work-details.md#e1-measure-the-search-scores-rank-agreement) | About 30 mj1 behaviors at 50M + 200M, reported per trace and per 10M segment: about 530 CPU-hours per placement seed (E3) | none |
 | E2 | [Change the warmup and window split](future-work-details.md#e2-change-the-warmup-and-window-split) | **Answered from logs (2026-12-10).** 50M + 20M repeats today's wrong ranking, and at equal cost more simulation matched or beat more warmup | changes results |
-| E3 | [Measure and remove page-placement noise](future-work-details.md#e3-measure-and-remove-page-placement-noise) | **Measured (2026-12-11, `docs/layout-study.md`).** Rankings hold under four seeds, but Mockingjay's suite speedup moves by about 1 point and its per-trace speedup by up to about 6%. Between the built-ins, layout luck doesn't cancel. Next: four mj1 candidates under seeds 2–4 test whether it cancels between Mockingjay variants (about 50 CPU-hours, prepared in `docs/score-noise.md`) | none, then changes results |
+| E3 | [Measure and remove page-placement noise](future-work-details.md#e3-measure-and-remove-page-placement-noise) | **Measured (2026-12-11, `docs/layout-study.md`).** Rankings hold under four seeds, but Mockingjay's suite speedup moves by about 1 point and its per-trace speedup by up to about 6%. Between Mockingjay and its variants, most layout luck cancels, but one seed still leaves ±0.18 on a gain (`docs/score-noise.md`, result 6). Next: rescore contenders under 3 more seeds, about 11 CPU-hours each | none, then changes results |
 | E4 | [Search at a longer length](future-work-details.md#e4-search-at-a-longer-length) | After E1. About 3.75× the CPU per candidate | changes results |
 | E5 | [Score in two stages](future-work-details.md#e5-score-in-two-stages) | After E1. About 40–75 CPU-hours per generation on top of mj1's 107 | changes results |
 | E6 | [Give unstable traces longer windows](future-work-details.md#e6-give-unstable-traces-longer-windows) | E1's per-trace agreement chooses the traces | changes results |
@@ -116,8 +117,9 @@ Generation and evaluation share one bottleneck: the search score doesn't yet tra
    - **Still to do:** E8's stopping rules replayed on mj1's records, G4's critic scored on them, and I1 so that generation strategies can be replayed.
 1. **Make the score trustworthy.**
    - **E3's layout study: done** (64 CPU-hours; `docs/layout-study.md`). Placement moves Mockingjay-like scores by more than mj1's gain, so scores need several placement seeds.
-   - **Next, four mj1 candidates under seeds 2–4** (about 50 CPU-hours; prepared in `docs/score-noise.md`, waiting for approval). They show whether layout luck cancels between Mockingjay and its variants, which sets how many seeds a score needs.
-   - **Then E1** at 50M + 200M, per trace and per 10M segment, with E9's robust rankings beside it. It should report agreement on each candidate's gain over the seed, not only on speedup over LRU. Its 530 CPU-hours were for one seed, so seeds multiply it.
+   - **Four mj1 candidates under seeds 2–4: done** (45 CPU-hours; `docs/score-noise.md`, result 6). g15's gain averages −0.02 over those seeds. One seed leaves ±0.18 on a gain over Mockingjay; four leave ±0.09.
+   - **Next, the two broad gains at 50M + 200M** (`3705d43b` and `041c5a4f`, about 36 CPU-hours). They're E1's first two candidates, and could be mj1's first validated gain.
+   - **Then E1** at 50M + 200M, per trace and per 10M segment, with E9's robust rankings beside it. It should report agreement on each candidate's gain over the seed, not only on speedup over LRU. Its 530 CPU-hours were for one seed. Four seeds at the search length cost about 15 CPU-hours per candidate, so it can run fewer candidates with more seeds.
 2. **Replay arms, GPU only.**
    - **G1:** repair against resampling, on mj1's 65 compile failures.
    - **G5, G6, G8, G9 and G10** on mj1's parents. They're judged by distinct compiling replies, then by new behaviors on bzip2 + soplex.

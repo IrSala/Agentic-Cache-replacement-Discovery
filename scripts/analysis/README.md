@@ -42,6 +42,12 @@ These scripts produced numbers quoted in the docs. They're kept so those numbers
 |---|---|
 | `layout_extra.py` | the study's cost and wall time, and LLC MPKI spread beside IPC spread |
 
+## Placement seeds and ranking (2026-12-11; `docs/score-noise.md` result 6)
+
+| Script | What it reports |
+|---|---|
+| `seed_ranks.py` | whether each ranking version, scored under one placement seed, orders the four step-2 candidates as the other three seeds do; and their per-trace gains under every seed |
+
 ## Load misses (2026-12-11; `docs/score-noise.md`)
 
 | Script | What it reports |

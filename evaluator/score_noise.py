@@ -214,12 +214,39 @@ def analyze(table, traces=TRACES, policies=POLICIES):
         spreads = [rows[t]["spread"] for t in traces if rows[t]["spread"] is not None]
         variants[cid] = {"name": FINALISTS.get(cid, cid[:8]), "traces": rows, "suite_by_seed": suite_by_seed,
                          "mean_spread": statistics.mean(spreads) if spreads else None,
-                         "seeds_complete": [seed for seed, v in suite_by_seed.items() if v is not None]}
+                         "seeds_complete": [seed for seed, v in suite_by_seed.items() if v is not None],
+                         "suite_sd": sd_or_none(suite_by_seed.values()),
+                         "other_seeds_mean": mean_or_none([v for seed, v in suite_by_seed.items() if seed != 1])}
+    variant_noise = variant_noise_of(variants, suite)
     missing = sorted({f"{t} {p} {k}" for t in traces for p in policies
                       for k in ("search", "validation", "whole_trace", "window_search", "history_50",
                                 "history_1B", "placement") if per[t][p][k] is None})
     return {"traces": per, "suite": suite, "g15": g15, "summary": summary, "pairs": pairs,
-            "finalists": finalists, "variants": variants, "missing": missing}
+            "finalists": finalists, "variants": variants,
+            "variant_noise": variant_noise, "missing": missing}
+
+
+def sd_or_none(values):
+    values = list(values)
+    return statistics.stdev(values) if len(values) > 1 and None not in values else None
+
+
+def variant_noise_of(variants, suite):
+    """How far one placement seed moves a suite score: the standard deviation over seeds of Mockingjay's
+    speedup over LRU, of a candidate's gain over Mockingjay, and of the difference between two candidates
+    (the last two pooled: the root of the mean variance)."""
+    done = {cid: v["suite_by_seed"] for cid, v in variants.items() if v["suite_sd"] is not None}
+    if not done:
+        return None
+    pairs = {f"{variants[a]['name']}/{variants[b]['name']}": sd_or_none([done[a][k] - done[b][k] for k in SEEDS])
+             for a, b in itertools.combinations(done, 2)}
+
+    def pooled(sds):
+        return math.sqrt(statistics.mean(x * x for x in sds)) if sds else None
+
+    return {"mockingjay_vs_lru_sd": sd_or_none(suite["mockingjay"]["by_seed"].values()),
+            "gain_sd": pooled([variants[cid]["suite_sd"] for cid in done]),
+            "pair_sd": pooled(list(pairs.values())), "pairs": pairs}
 
 
 def fmt(v, width=7, digits=2, sign=True):
@@ -277,11 +304,17 @@ def report(out):
               f"(Mockingjay's own spread against LRU averages {mj_own:.2f})")
         for cid, v in out["variants"].items():
             seeds = " ".join(f"s{k} {fmt(x, 6, 3)}" for k, x in v["suite_by_seed"].items())
-            print(f"  {v['name']:9s} suite: {seeds}   mean per-trace spread {fmt(v['mean_spread'], 5, sign=False)}")
+            print(f"  {v['name']:9s} suite: {seeds}   mean of s2-s4 {fmt(v['other_seeds_mean'], 6, 3)}   "
+                  f"sd {fmt(v['suite_sd'], 5, 3, sign=False)}   mean per-trace spread {fmt(v['mean_spread'], 5, sign=False)}")
             worst = sorted(((r["spread"], t) for t, r in v["traces"].items() if r["spread"] is not None), reverse=True)[:3]
             for sp, t in worst:
                 by = " ".join(fmt(x, 6) for x in v["traces"][t]["by_seed"].values())
                 print(f"  {'':9s}   {t:17s} spread {sp:5.2f}: {by}")
+        vn = out["variant_noise"]
+        if vn:
+            print(f"  One seed moves the suite score by (standard deviation): Mockingjay against LRU "
+                  f"{fmt(vn['mockingjay_vs_lru_sd'], 5, 3, sign=False)}, a candidate against Mockingjay "
+                  f"{fmt(vn['gain_sd'], 5, 3, sign=False)}, two candidates {fmt(vn['pair_sd'], 5, 3, sign=False)}")
     if out["missing"]:
         print(f"\nmissing ({len(out['missing'])}): " + ", ".join(out["missing"][:12]))
 
@@ -328,6 +361,14 @@ def selftest():
     check("variants: found under every seed", v is not None and v["seeds_complete"] == list(SEEDS))
     check("variants: a gain over Mockingjay that layout doesn't move has no spread",
           v is not None and v["mean_spread"] < 1e-9 and abs(v["suite_by_seed"][3] - 100 * math.log(1.01)) < 1e-9)
+    check("variants: mean over the seeds the search didn't use",
+          v is not None and abs(v["other_seeds_mean"] - 100 * math.log(1.01)) < 1e-9 and v["suite_sd"] < 1e-9)
+    fake = {c: {"name": c, "suite_by_seed": dict(zip(SEEDS, g)), "suite_sd": sd_or_none(g)}
+            for c, g in (("a", (1.0, 2.0, 3.0, 4.0)), ("b", (0.0, 1.0, 2.0, 3.0)))}
+    vn = variant_noise_of(fake, {"mockingjay": {"by_seed": dict(zip(SEEDS, (0.0, 2.0, 4.0, 6.0)))}})
+    sd = math.sqrt(5 / 3)                                  # of 1, 2, 3, 4
+    check("variant noise: shared luck cancels between candidates",
+          abs(vn["gain_sd"] - sd) < 1e-9 and vn["pair_sd"] < 1e-9 and abs(vn["mockingjay_vs_lru_sd"] - 2 * sd) < 1e-9)
     r = out["traces"]["a_1B"]["ship"]
     L = lambda x: 100 * math.log(x)
     check("search-length speedup, in percent and in log points",

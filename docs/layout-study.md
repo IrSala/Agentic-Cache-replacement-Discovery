@@ -184,7 +184,7 @@ All spreads are (max − min) / mean over seeds 1–4.
 
 - **LRU doesn't move:** same misses and same IPC under every layout.
 - **Mockingjay's gain ranges over 6.3 points.** On this trace, SRRIP beats it under seeds 1–3 and loses to it under seed 4.
-- **g15's lead isn't settled.** mj1's g15 led Mockingjay here by 3.2% under seed 1, which is half of Mockingjay's own range. g15 wasn't run under seeds 2–4.
+- **g15's lead didn't hold under other seeds.** mj1's g15 led Mockingjay here by 3.2% under seed 1, which is half of Mockingjay's own range. Run later under seeds 2–4, it was +0.76, −0.99 and −0.11 log points (`docs/score-noise.md`, result 6).
 
 ### 3. Where layout acts: through misses, and after the LLC
 
@@ -277,7 +277,7 @@ What carries over from that for over 100M instructions is unknown.
 ## What this changes
 
 - **Layout is a noise floor for Mockingjay-like candidates, larger than mj1's gain:** about 1 point on the suite and up to about 6 points per trace. A single-seed score can't separate such candidates by tenths of a percent. That's what mj1 ranked by.
-- **The scoring remedy is averaging over seeds** (E3, remedy a), with LRU's baselines under the same seeds. That's the literature's practice. How many seeds a score needs, and whether only the layout-sensitive traces need them, is the next question. Four seeds give only a rough range.
+- **The scoring remedy is averaging over seeds** (E3, remedy a), with LRU's baselines under the same seeds. That's the literature's practice. How many seeds a score needs, and whether only the layout-sensitive traces need them, was the next question. For a candidate's gain over Mockingjay, four seeds leave ±0.09 points (`docs/score-noise.md`, result 6).
 - **The patch** (E3, remedy b) **isn't needed for diagnosis.**
   - **Its one remaining use:** under one seed, a candidate's timing can still change which of two nearby pages is first touched, so a candidate and LRU may not share exactly the same layout. How often that happens is unmeasured.
   - **On its own, it isn't a remedy.** A fixed layout keeps its luck, and a search could fit it.
@@ -286,7 +286,8 @@ What carries over from that for over 100M instructions is unknown.
 - **M2, the access-stream replay,** inherits its recording's layout, both in the LLC sets and in what the L2 lets through. It escapes the DRAM and timing effects of result 3, and every candidate replays the same addresses. Recording each trace once per seed (an LRU-cost run, about 5 CPU-hours per seed at 20M + 50M) would make averaging over seeds nearly free per candidate.
 - **The history effect is now an open question of its own:** what warmup's fast mode leaves behind (`docs/future-work-details.md`, E2 and E3).
 
+**Measured since** (`docs/score-noise.md`, result 6): g15 and three other mj1 behaviors under seeds 2–4. g15's cactusADM lead didn't hold. Most layout luck cancels between Mockingjay and its variants, though not enough to judge a 0.16% gain on one seed.
+
 **Not measured here:**
-- **mj1's g15 under seeds 2–4,** to see whether its +3.2% lead on cactusADM survives (about 13 CPU-hours). It's prepared with three other mj1 behaviors as step 2 in `docs/score-noise.md`. That run also tests whether layout luck cancels between Mockingjay and its variants; between the built-ins, it doesn't.
 - **Why Mockingjay is more sensitive than the built-ins.**
 - **Which of DRAM timing or miss criticality carries the after-LLC effect** (M4 would show it).

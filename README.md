@@ -281,7 +281,7 @@ docs/champsim-evaluator.md      how candidates are checked and compiled, and R7 
 docs/experiment-contract.md     candidate format, manifest, result schema, fitness, failure policy (v0)
 docs/trace-calibration.md       M3: the CRC-2 trace suite, the calibration rules and their results
 docs/layout-study.md            E3: how far page placement alone moves IPC and speedup, and its results (2026-12-11)
-docs/score-noise.md             how far to trust the search score: its errors per trace, robust rankings, and the next run
+docs/score-noise.md             how far to trust the search score: its errors per trace, robust rankings, and mj1 candidates under other placement seeds
 docs/run-specs.md               M4: run specs, the swappable parts, and how to add one
 docs/campaigns.md               M5–M6: staged campaigns (GPU generates, CPU arrays evaluate), their state, failure handling, watchdog,
                                 limits, cost and behavioral diversity
