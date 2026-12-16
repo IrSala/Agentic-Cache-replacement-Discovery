@@ -39,7 +39,7 @@ Run specs (`configs/runs/*.yaml`, `docs/run-specs.md`) make a campaign's parts s
 **Not yet moved here:**
 - the OpenEvolve 0.4.0 findings in the team deck (generation and selection)
 - the planned scheduling levers in `docs/campaigns.md` §8: one task per trace, overlapping generations, a GPU kept on
-- ideas raised after the baseline, in `docs/future-work.md`: longer evaluation windows, 50M warmup + 20M simulation, miss classes and criticality, an LLC access-stream replay with richer metrics, LLM categories for diversity. Each gets a document here once it's built or replayed
+- ideas raised after the baseline, catalogued in `docs/future-work.md` by area: evaluation (E), measurement (M), feedback (F), generation (G), selection (S) and enablers (I). Each gets a document here once it's built or replayed
 
 ## Writing a lever document
 

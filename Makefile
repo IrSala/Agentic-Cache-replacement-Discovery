@@ -64,7 +64,7 @@ CHAMPSIM_LDFLAGS := -static-libstdc++ -static-libgcc
 
 .PHONY: help setup submodules python venvs vcpkg champsim check check-runtime smoke \
         env-record lock clean distclean oe-check oe-check-config oe-toy-manual oe-summary oe-compile-selftest \
-        evaluator-selftest evaluate-selftest baseline-local llm-fetch llm-replay-selftest llm-replay-check traces-fetch \
+        evaluator-selftest evaluate-selftest layout-smoke measure-offline baseline-local llm-fetch llm-replay-selftest llm-replay-check traces-fetch \
         campaign-start campaign-status campaign-stop campaign-resume campaign-report campaign-estimate campaign-diversity campaign-screen campaign-selftest mail-test
 
 help: ## Show this help
@@ -143,16 +143,29 @@ oe-summary: venvs ## Summarize an OpenEvolve run, one row per iteration (RUN=run
 oe-compile-selftest: venvs ## Check the R7 compile evaluator on variants of the seed (after make champsim)
 	$(BUILD_ENV) $(VENV_DIR)/controller/bin/python evaluator/compile_check.py --selftest
 
-evaluator-selftest: venvs ## Self-test results, manifests, static checks, fitness and calibration rules (seconds)
+evaluator-selftest: venvs ## Self-test results, manifests, static checks, fitness, calibration and analysis tools (seconds)
 	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.results --selftest
 	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.manifest --selftest
 	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.static_checks --selftest
 	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.fitness --selftest
 	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.calibrate --selftest
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.layout_study --selftest
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.run_stats --selftest
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.score_noise --selftest
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.robust_rank --selftest
 
 evaluate-selftest: venvs ## Every evaluation status on built and run variants of the seed (a few minutes; Spack gcc 12 here)
 	$(BUILD_ENV) $(RUN_ENV) AFAR_CXX=$$(command -v g++) \
 	    $(VENV_DIR)/evaluator/bin/python -m evaluator.evaluate_candidate --selftest --jobs $(JOBS)
+
+layout-smoke: venvs ## Layout study (E3): LRU under placement seeds 1 and 2 on a short astar run, here (about 2 min)
+	$(BUILD_ENV) $(RUN_ENV) AFAR_CXX=$$(command -v g++) \
+	    $(VENV_DIR)/evaluator/bin/python -m evaluator.layout_study --smoke --jobs $(JOBS)
+
+measure-offline: venvs ## Run-stats table, score noise and robust ranks from stored runs; reads only (about 6 min, mostly file reads)
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.run_stats --build
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.score_noise --json "$$AFAR_RESULTS/analysis/score-noise-v1.json"
+	$(RUN_ENV) $(VENV_DIR)/evaluator/bin/python -m evaluator.robust_rank --json "$$AFAR_RESULTS/analysis/robust-rank-mj1-v1.json"
 
 baseline-local: venvs ## LRU baseline for EXP=<manifest id> on this host; seconds-long manifests only (smoke-tiny-v1)
 	@[ -n "$(EXP)" ] || { echo "usage: make baseline-local EXP=smoke-tiny-v1" >&2; exit 2; }

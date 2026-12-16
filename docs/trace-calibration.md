@@ -172,7 +172,8 @@ Neither short length met the 0.5 pp rule, so the rule's fallback applies: L2, fl
 
 **What the baseline campaign showed (2026-11-22).** Ranking the built-ins, which differ by several percent, is easier than ranking Mockingjay's variants, which differ by about 0.1%.
 - `crc2-evolve-mj1`'s five best behaviors scored +0.151–0.160% over Mockingjay at L2 and 0.037–0.049% below it at the reference length (job 164531, `docs/status.md`).
-- So at that level, L2's error is larger than the gains it is asked to rank. Longer or differently split lengths are in `docs/future-work.md`, ideas 1 and 2.
+- Two broader behaviors, run later, also scored below it there (job 185505). All seven gain only in the first 50M simulated instructions (`docs/score-noise.md`, result 7).
+- So at that level, L2's error is larger than the gains it is asked to rank. Longer or differently split lengths are in `docs/future-work.md` (E1, E2), and §5 measures the split.
 
 ### Warmup cost
 
@@ -182,6 +183,8 @@ ChampSim 410cee6 warms up without timing:
 - Both phases read one continuous trace stream, and the boundary resets only statistics.
 
 So warmup costs far less per instruction than simulation on memory-bound traces.
+
+§5 repeats this measurement on the same instructions in the same job, and replaces the table below.
 
 **Measured from the LRU runs' logs** (`raw/<trace>.log`, the cumulative "Simulation time" at the end of each phase):
 - Warmup cost is per instruction over the reference runs' 50M-instruction warmups.
@@ -210,7 +213,7 @@ So warmup costs far less per instruction than simulation on memory-bound traces.
 - **50M + 20M:** about 3.2 CPU-hours (−38%), with mcf's run falling from 62 to about 31 minutes.
 - **50M + 50M:** about 5.9 CPU-hours (+15%).
 
-These are estimates for planning, not a new length: a new length needs its own manifest, baselines and ranking check (`docs/future-work.md`, idea 2).
+These are estimates for planning, not a new length: a new length needs its own manifest, baselines and ranking check (`docs/future-work.md`, E2).
 
 ### Issue 11: closed
 
@@ -250,3 +253,167 @@ It's for testing the evolution pipeline, not for claims. `--check-baselines` cov
 `python -m evaluator.calibrate --check-baselines` compared each baseline with its calibration twin, the same simulation run independently.
 - **27 of the 28 pairs ran on different nodes,** 17 nodes in all, including `homacs`. So results don't depend on the node, and candidates can be scored on any CPU node against these baselines.
 - **Run time does depend on the node.** mcf's 50M + 200M run took 15,043 s on `c1`, against 13,112 s on `c17`, with identical cycles. Across the calibration's four mcf runs the range was 2.6–4.2 h, so `--time` and `run_timeout_s` keep their margins.
+
+## 5. Window and warmup study (2026-12-10)
+
+*From existing logs; no new simulation.*
+
+**The question.** The baseline campaign's gain didn't hold at 50M + 200M (§4, "What the baseline campaign showed"). Could a different split between warmup and simulation give a more accurate score for the same cost or less? In particular, is a much longer warmup, which costs less per instruction, a better buy than more simulated instructions?
+
+**The data:**
+- **Runs:** the L1, L2 and reference calibrations, `crc2-final-v1`'s reference policies at 200M + 1B (job 158331), the LRU baselines, and Mockingjay at 20M + 50M (the mj1 seed), 50M + 200M (job 164531) and 200M + 1B.
+- **Policies:** LRU, SRRIP, DRRIP, SHiP and Mockingjay on the 14 admitted traces. Mockingjay has no 10M + 10M run.
+- **Heartbeats:** every log prints the instructions retired, the cycles and the wall time every 10M instructions. So any 10M-aligned stretch of a run's simulated phase can be scored from them.
+- **Scripts:** `warmup_logs.py`, `warmup_cost.py`, `warmup_bias.py`, `warmup_frontier.py` and `warmup_sampled.py`, run from the session's scratch space. They aren't in the repo yet.
+
+**Three facts the analysis rests on:**
+1. **A shorter run is the prefix of a longer one with the same warmup.**
+   - **One stream:** both phases share each trace's single reader (`src/main.cc:114-121`, `champsim::main` in `src/champsim.cc`).
+   - **Statistics reset, state carries over:** the boundary resets only statistics (`O3_CPU::begin_phase`, `CACHE::begin_phase` at `src/cache.cc:841`). The replacement state is initialized once, before warmup.
+   - **The logs agree.** LRU's bzip2 log at 20M + 50M shows warmup ending at 20,000,003 instructions and 7,498,504 cycles. Its 50,000,002 simulated instructions take 36,212,047 cycles, exactly the 70M heartbeat's cycles minus warmup's.
+   - **So:** 50M + 20M is the first 20M simulated instructions of 50M + 200M, and 200M + 50M of 200M + 1B. Each run's last heartbeat matches its recorded IPC on all 14 traces.
+   - **Still to confirm:** this rests on the code and the logs. One real 50M + 20M run would confirm it.
+2. **Each trace holds exactly 1,000,000,000 instructions.** The xz index gives 64,000,000,000 bytes of 64-byte records. So the 200M + 1B run simulates trace instructions 200M–1B, wraps (the log says "Reached end of trace" just before 1B), and then simulates 0–200M again. It covers the whole trace once, which makes it the reference here.
+3. **The wrap lets the same instructions be compared after different histories.** For example, trace instructions 20M–70M are simulated after 20M of warmup in an L2 run, and after about 1B instructions in the final run.
+   - **What "history" means here:** each ChampSim process runs one trace on one core (`evaluator/champsim_build.py`, `run`). So a measurement's history is the earlier part of the same trace in that process, and how it was run (untimed warmup or timed simulation). Nothing carries over from one trace to another, and the order in which a run's traces are evaluated doesn't matter.
+
+### Warmup costs about a third as much as simulation
+
+These are wall times per million instructions, on the same instructions in the same job. The final runs' warmup over trace instructions 0–200M is set against their second pass over the same 200M. Each figure is the median over the five policies.
+
+| Trace | Warmup, s per M instructions | Simulation, s per M instructions | Warmup is cheaper by |
+|---|---|---|---|
+| libquantum_1210B | 3.4 | 30.5 | 9.0× |
+| mcf_46B | 8.5 | 50.3 | 5.9× |
+| soplex_66B | 5.3 | 24.3 | 4.6× |
+| gcc_13B | 6.1 | 23.7 | 3.9× |
+| milc_360B | 6.5 | 24.7 | 3.8× |
+| GemsFDTD_109B | 10.0 | 36.7 | 3.7× |
+| omnetpp_340B | 7.0 | 19.8 | 2.8× |
+| leslie3d_1116B | 8.7 | 23.6 | 2.7× |
+| sphinx3_2520B | 4.3 | 9.5 | 2.2× |
+| zeusmp_600B | 5.2 | 8.0 | 1.5× |
+| astar_163B | 5.5 | 8.0 | 1.5× |
+| cactusADM_734B | 9.2 | 12.0 | 1.3× |
+| bzip2_183B | 6.1 | 7.7 | 1.3× |
+| xalancbmk_748B | 6.6 | 8.0 | 1.2× |
+| **All 14** | **92** | **287** | **3.1×** |
+
+- **Adding 10M instructions on every trace** costs about 0.26 CPU-hours as warmup, against 0.77 CPU-hours as simulation (at the 1B runs' average rate).
+- **The saving is uneven.** Warmup saves most on memory-bound traces and little on the five where little time goes to memory.
+- **This agrees with §4's "Warmup cost" table,** which used different runs and nodes, and replaces it.
+
+### The same instructions give different results after different histories
+
+Here the same trace instructions are compared after a short warmup and after about 1B instructions of history, the final run's second pass:
+
+| Trace instructions, short run | IPC, all five policies: mean and largest difference | Per-trace speedup over LRU: mean and largest difference | 14-trace speedup, short against long history |
+|---|---|---|---|
+| 10M–20M after 10M of warmup (L1) | 7.6%, 35.6% | 2.4%, 25.8% | SRRIP −0.70%, DRRIP −0.09%, SHiP −0.43% |
+| 20M–70M after 20M (L2) | 4.9%, 20.5% | 1.7%, 16.5% | SRRIP −1.22%, DRRIP 0.00%, SHiP −0.37%, Mockingjay −2.86% |
+| 50M–200M after 50M (reference) | 3.8%, 13.8% | 1.4%, 9.5% | SRRIP −0.92%, DRRIP −0.47%, SHiP −0.30%, Mockingjay −2.57% |
+
+**Two short runs disagree with each other too.** These comparisons are LRU's IPC on the same instructions:
+- **Trace 50M–70M:** the L2 run (20M of warmup, then 30M simulated) against the reference run (50M of warmup). The two differ by 11.8% on GemsFDTD and 8.0% on leslie3d.
+- **Trace 200M–250M:** deep in the reference run, against the first 50M of the final run. The two differ by 15.7% on leslie3d and 8.5% on milc.
+
+**On these traces, the differences outlast what a cache holds.**
+- **The cache would forget quickly:** on GemsFDTD, leslie3d and milc, LRU's LLC misses replace the whole 2 MB LLC every 1–2M instructions.
+- **The differences don't fade:** GemsFDTD's stays at about 14% across 50M–190M.
+
+**The suspected cause, page placement, is ruled out for the large cases** (the layout study, `docs/layout-study.md`, 2026-12-11).
+- **Why placement was suspected:**
+  - **ChampSim places pages by timing.** It gives each new virtual page the next physical page from a free list, shuffled once with a fixed seed (`randomization: 1` in `configs/champsim/baseline.json`; `src/vmem.cc:48-73` and `107-113`). So where a page lands depends on the order in which pages are first translated, and warmup's timing changes that order.
+  - **Placement lasts the whole run.** It decides which LLC set each line maps to (the LLC is physically indexed), and which DRAM bank and row it uses.
+- **The test:** the five policies at 20M + 50M under placement seeds 1–4. A new seed moves almost every page, while a different warmup only reorders nearby first touches.
+- **The result:** the complete change barely moves the LRU IPCs that history moves most. Over the same trace 50M–70M:
+
+  | Trace | History | Layout (spread over four seeds) |
+  |---|---|---|
+  | GemsFDTD | 11.75% | 0.22% |
+  | leslie3d | 8.01% | 0.51% |
+  | milc | 2.85% | 0.14% |
+
+  Only sphinx3 fits placement, with history 3.05% and layout 3.49%.
+- **So something else that warmup leaves behind carries over.** Warmup here is a fast mode: no register dependencies, zero cache and pipeline latencies, and DRAM reads answered at once with writes discarded (`src/ooo_cpu.cc:175`, `src/cache.cc:385`, `src/dram_controller.cc:111`). What persists from it for over 100M instructions is unknown.
+- **History mostly cancels in speedup:** 0.32% on average over traces and policies, against 0.71% for layout. Layout is the larger noise in the number candidates are ranked by. On Mockingjay it moves the 14-trace speedup between 11.11% and 12.13%, and cactusADM's between +7.1% and +13.4%.
+- **Still open:** policies change timing too, so under one seed, pages first touched during the simulated phase may be placed a little differently for different candidates. How much that moves scores is untested.
+
+### Accuracy against the whole trace, by cost
+
+**The reference:** the 14-trace speedups over LRU at 200M + 1B are SRRIP 1.0309, DRRIP 1.0509, SHiP 1.0572 and Mockingjay 1.1464. Each option below is a prefix of a real run, scored the same way.
+
+**The columns:**
+- **CPU-hours:** per candidate on 14 traces, at the final runs' rates.
+- **Mean and largest error:** the error of each policy's 14-trace speedup against the reference, averaged over the four policies, and the largest of the four.
+- **Pairs in order:** of the six pairs of policies, how many keep the reference's order.
+- **Per-trace error:** the mean, over policies and traces, of each per-trace speedup's error.
+
+| Warmup + simulation | CPU-hours | Mean error | Largest error | Pairs in order | Per-trace error |
+|---|---|---|---|---|---|
+| 10M + 10M | 1.0 | 1.78% | 4.41% | 0 of 3 | 4.07% |
+| 20M + 10M | 1.3 | 1.56% | 3.48% | 6 of 6 | 5.21% |
+| **20M + 50M (search)** | **4.3** | **1.06%** | **2.53%** | **6 of 6** | **3.66%** |
+| 50M + 10M | 2.1 | 1.56% | 4.37% | 6 of 6 | 4.69% |
+| 50M + 20M | 2.8 | 1.00% | 2.69% | 6 of 6 | 4.50% |
+| 50M + 50M | 5.1 | 0.58% | 1.29% | 6 of 6 | 3.72% |
+| 50M + 100M | 9.0 | 0.82% | 2.02% | 6 of 6 | 3.08% |
+| **50M + 200M (validation)** | **16.6** | **0.82%** | **2.00%** | **6 of 6** | **2.68%** |
+| 200M + 10M | 5.9 | 0.97% | 3.16% | 4 of 6 | 4.32% |
+| 200M + 50M | 9.0 | 0.90% | 2.89% | 4 of 6 | 3.32% |
+| 200M + 100M | 12.8 | 0.75% | 2.14% | 3 of 6 | 2.58% |
+| 200M + 200M | 20.5 | 0.47% | 0.68% | 6 of 6 | 1.67% |
+| 200M, then 10 windows of 10M spread over the trace | 33.6 | 0.45% | 1.14% | 6 of 6 | 0.95% |
+
+**What it shows:**
+- **A longer warmup doesn't buy accuracy by itself.** At about equal cost, more simulation matched or beat more warmup:
+
+  | About | More simulation | More warmup |
+  |---|---|---|
+  | 5–6 CPU-hours | 50M + 50M: 0.58% mean error, 6 of 6 pairs | 200M + 10M: 0.97%, 4 of 6 |
+  | 9 CPU-hours | 50M + 100M: 0.82%, 6 of 6 | 200M + 50M: 0.90%, 4 of 6 |
+  | 13 CPU-hours | 50M + 150M: 0.89%, 6 of 6 | 200M + 100M: 0.75%, 3 of 6 |
+
+  After 200M of warmup, SRRIP came out 2.1–3.2% high at windows up to 100M, enough to rank it above DRRIP or SHiP.
+- **Warmup's one consistent effect is on Mockingjay.**
+  - **On the same instructions,** its 14-trace speedup is 2.6–2.9% lower after 20M or 50M of warmup than after about 1B of history. The built-ins move by −1.2% to 0.0%.
+  - **Against the whole trace,** it's 2.5–3.5% low at 20M + 10M to 20M + 50M, and within 0.9% at every 200M length.
+  - **Across families,** then, short warmups understate a policy that learns more than they understate the built-ins.
+  - **Among Mockingjay variants that learn alike,** the bias mostly cancels.
+- **No affordable option is accurate at the level a campaign ranks.**
+  - At 16.6 CPU-hours or less, every option is off by 1.3–4.4% on its worst policy, and by 2.7–5.2% per trace on average. A campaign ranks gains of about 0.1%.
+  - Even the validation length, 50M + 200M, comes out 2.0% high on SRRIP and 0.46% low on Mockingjay.
+- **Spreading the window helps more than moving it.**
+  - Five 10M windows spread over the trace have a per-trace error of 1.65%, against 3.32% for one 50M window after the same 200M of warmup. Ten give 0.95%, against 2.58% for one 100M window.
+  - But reaching them means warming through the whole trace, so they cost 1.7–2× the validation length (28.5 and 33.6 CPU-hours).
+  - The spread windows come from inside the reference runs, so this measures sampling error only.
+- **Caveats:**
+  - **Four policies and LRU only.** mj1's finalists never ran at 200M + 1B, so this can't say whether they or Mockingjay lead on the whole trace.
+  - **The 200M rows flatter themselves.** They're prefixes of the reference run, so they share its page placement and history.
+  - **Costs vary by node,** by up to 1.6×.
+
+### mj1's finalists by length
+
+**Where these come from:** the 50M + 200M runs' heartbeats give every 50M + N score (fact 1), with LRU from the same runs:
+
+| Policy | 50M + 10M | 50M + 20M | 50M + 50M | 50M + 100M | 50M + 150M | 50M + 200M |
+|---|---|---|---|---|---|---|
+| SRRIP | 1.0245 | 1.0308 | 1.0397 | 1.0517 | 1.0494 | 1.0515 |
+| DRRIP | 1.0380 | 1.0396 | 1.0511 | 1.0546 | 1.0586 | 1.0573 |
+| SHiP | 1.0567 | 1.0594 | 1.0589 | 1.0590 | 1.0609 | 1.0595 |
+| Mockingjay | 1.0963 | 1.1156 | 1.1316 | 1.1378 | 1.1386 | 1.1412 |
+| mj1's five finalists | 1.0992–1.0999 | 1.1169–1.1175 | 1.1327–1.1330 | 1.1380–1.1382 | 1.1384–1.1387 | 1.1406–1.1408 |
+
+- **At 50M + 20M the finalists beat Mockingjay by about 0.15%,** the same wrong answer as the search length, 20M + 50M. Their edge shrinks as the window grows:
+  - about +0.10% at 50M
+  - +0.01–0.04% at 100M
+  - about zero at 150M
+  - negative only at 200M
+- **cactusADM's gain sits in one stretch of the trace,** roughly instructions 30M–110M. Measured against Mockingjay by 10M segment:
+  - **In the 50M + 200M run:** g15's gain was +1.2% to +3.7% over the first 60M simulated instructions (trace 50M–110M), then about 0.
+  - **In the 20M + 50M runs:** it grew over trace 30M–60M (+0.8%, +2.4%, +3.6%, +6.9%).
+
+### What this changes
+
+- **The split between warmup and simulation is settled for now.** Neither 50M + 20M nor a longer warmup is a cheap route to accuracy (`docs/future-work.md`, E2).
+- **Placement sensitivity was measured first** (`docs/layout-study.md`). It is a noise floor that longer windows reduce only slowly. For Mockingjay-like policies it is larger than mj1's gain, so any length that gets tuned needs several placement seeds too (`docs/future-work.md`, E3).

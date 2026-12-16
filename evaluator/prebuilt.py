@@ -33,39 +33,40 @@ from evaluator.policies.compile_only import compiler_version
 MARKER = "PREBUILT.json"
 
 
-def key(cxx):
-    """<champsim commit>-<compiler>-<hash of everything that affects the base objects>."""
+def key(cxx, base_config=None):
+    """<champsim commit>-<compiler>-<hash of everything that affects the base objects>.
+    base_config defaults to configs/champsim/baseline.json, whose key is unchanged by the option."""
     ver = compiler_version(cxx)
     m = re.search(r"(\d+\.\d+\.\d+)", ver)
     tag = f"gcc{m.group(1)}" if m else "cxx"
     h = hashlib.sha256()
-    for part in (ver.encode(), cb.BASE_CONFIG.read_bytes(), (cb.CHAMPSIM / "global.options").read_bytes(),
+    for part in (ver.encode(), Path(base_config or cb.BASE_CONFIG).read_bytes(), (cb.CHAMPSIM / "global.options").read_bytes(),
                  (cb.CHAMPSIM / "module.options").read_bytes(), str(cb.has_static_libstdcxx(cxx)).encode()):
         h.update(part)
         h.update(b"\0")
     return f"{results.champsim_commit()[:7]}-{tag}-{h.hexdigest()[:8]}"
 
 
-def location(cxx):
+def location(cxx, base_config=None):
     assets = os.environ.get("AFAR_ASSETS")
     if not assets:
         raise InfraError("AFAR_ASSETS is not set; source env/site.sh first")
-    return Path(assets) / "champsim-prebuilt" / key(cxx)
+    return Path(assets) / "champsim-prebuilt" / key(cxx, base_config)
 
 
-def find(cxx):
-    """The prebuilt tree for cxx, or None if there's no complete one."""
-    loc = location(cxx)
+def find(cxx, base_config=None):
+    """The prebuilt tree for cxx (and base_config), or None if there's no complete one."""
+    loc = location(cxx, base_config)
     return loc / "tree" if (loc / MARKER).exists() else None
 
 
-def ensure(cxx, jobs, timeout=1800, wait_s=1800):
-    """The prebuilt tree for cxx, building it first if needed.
+def ensure(cxx, jobs, timeout=1800, wait_s=1800, base_config=None):
+    """The prebuilt tree for cxx and base_config (default BASE_CONFIG), building it first if needed.
 
     Returns None if it doesn't exist and can't be built here (AFAR_ASSETS not
     writable, e.g. a teammate's shared copy): callers then do a full build.
     """
-    loc = location(cxx)
+    loc = location(cxx, base_config)
     if (loc / MARKER).exists():
         return loc / "tree"
     try:
@@ -83,7 +84,7 @@ def ensure(cxx, jobs, timeout=1800, wait_s=1800):
 
     try:
         tree = cb.prepare_tree(loc / "tree")
-        cfg = cb.configure(tree, cb.candidate_config("lru"), tree / "bin-prebuilt")
+        cfg = cb.configure(tree, cb.candidate_config("lru", base_config=base_config), tree / "bin-prebuilt")
         if not cfg.ok:
             raise InfraError(f"config.sh failed for the prebuilt tree:\n{cfg.log[-2000:]}")
         built = cb.build(tree, cxx, jobs, timeout)
@@ -91,6 +92,7 @@ def ensure(cxx, jobs, timeout=1800, wait_s=1800):
             raise InfraError(f"the prebuilt tree didn't build with {cxx}:\n{built.log[-3000:]}")
         info = {"key": loc.name, "compiler": compiler_version(cxx), "cxx": cxx,
                 "champsim_commit": results.champsim_commit(), "static_libstdcxx": cb.has_static_libstdcxx(cxx),
+                "base_config": os.path.relpath(base_config or cb.BASE_CONFIG, cb.ROOT),
                 "objects": len(built.compiled), "build_seconds": round(built.seconds, 2),
                 "host": socket.gethostname(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
                 "built_at": results.now()}
@@ -108,13 +110,15 @@ def main():
     parser.add_argument("--build", action="store_true", help="build the prebuilt tree if it doesn't exist")
     parser.add_argument("--force", action="store_true", help="with --build: remove an existing tree first")
     parser.add_argument("--show", action="store_true", help="print the key and whether the tree exists")
+    parser.add_argument("--base-config", default=str(cb.BASE_CONFIG),
+                        help="the ChampSim configuration to build (default configs/champsim/baseline.json)")
     args = parser.parse_args()
-    loc = location(args.cxx)
+    loc = location(args.cxx, args.base_config)
     if args.build:
         if args.force and loc.exists():
             shutil.rmtree(loc)
         start = time.monotonic()
-        tree = ensure(args.cxx, args.jobs)
+        tree = ensure(args.cxx, args.jobs, base_config=args.base_config)
         if tree is None:
             print(f"cannot build {loc}: {loc.parent} is not writable")
             return 1

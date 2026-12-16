@@ -62,9 +62,20 @@ def copy_tree(src, dest):
     return Path(dest)
 
 
-def candidate_config(module, executable_name="champsim"):
-    """The baseline configuration with the LLC replacement policy set to module."""
-    cfg = json.loads(BASE_CONFIG.read_text())
+def manifest_base_config(manifest):
+    """The manifest's champsim.base_config, resolved against the project root. Every scoring
+    manifest names configs/champsim/baseline.json (BASE_CONFIG); a diagnostic manifest may name a
+    variant, such as another page-placement seed (docs/layout-study.md)."""
+    name = manifest["champsim"]["base_config"]
+    path = (ROOT / name).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"champsim.base_config {name} not found ({path})")
+    return path
+
+
+def candidate_config(module, executable_name="champsim", base_config=None):
+    """The base configuration (BASE_CONFIG unless given) with the LLC replacement policy set to module."""
+    cfg = json.loads(Path(base_config or BASE_CONFIG).read_text())
     cfg["LLC"]["replacement"] = module
     cfg["executable_name"] = executable_name
     return cfg
